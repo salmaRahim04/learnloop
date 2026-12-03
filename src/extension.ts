@@ -1,0 +1,244 @@
+import * as vscode from "vscode";
+import { captureChanges } from "./git";
+import { API_KEY_SECRET, generateLesson } from "./llm";
+import { buildUserPrompt, Level } from "./prompts";
+import { normalizeLesson } from "./schema";
+import { ConceptStore } from "./store";
+import { LearnPanel, openExerciseDocument } from "./panel";
+import { NotesServer } from "./webapp";
+
+const LAST_REMINDER = "learnloop.lastReminderDay";
+
+export function activate(context: vscode.ExtensionContext): void {
+  const store = new ConceptStore(context.globalState);
+
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  status.command = "learnloop.openDashboard";
+  const refreshStatus = () => {
+    const due = store.due().length;
+    status.text = due ? `$(mortar-board) ${due} to review` : "$(mortar-board) LearnLoop";
+    status.tooltip = due ? "LearnLoop: open your dashboard and start the daily review" : "LearnLoop: open your dashboard";
+    status.show();
+  };
+  refreshStatus();
+  context.subscriptions.push(status);
+
+  const log = vscode.window.createOutputChannel("LearnLoop");
+  const notes = new NotesServer(
+    vscode.Uri.joinPath(context.extensionUri, "media").fsPath,
+    store,
+    vscode.workspace.getConfiguration("learnloop").get<number>("webPort", 4747),
+    log,
+    (concept) => openExerciseDocument(concept, "starter"),
+  );
+  context.subscriptions.push(log, notes);
+  void notes.start();
+
+  const learn = async (source: string, code: string, fileHint?: string) => {
+    const config = vscode.workspace.getConfiguration("learnloop");
+    const maxChars = config.get<number>("maxDiffChars", 60000);
+    const truncated = code.length > maxChars;
+    const input = truncated ? code.slice(0, maxChars) : code;
+    const panel = LearnPanel.show(context, store);
+    panel.setState({ mode: "loading", message: `Reading ${source} and preparing a lesson…` });
+
+    try {
+      const { lesson, providerLabel } = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: "LearnLoop is writing your lesson…", cancellable: true },
+        (_progress, token) =>
+          generateLesson(
+            context.secrets,
+            buildUserPrompt({
+              source: fileHint ? `${source} (${fileHint})` : source,
+              code: input,
+              level: config.get<Level>("level", "junior"),
+              knownConcepts: store.knownNames(),
+              truncated,
+            }),
+            token,
+          ),
+      );
+
+      const { concepts } = normalizeLesson(lesson);
+      if (concepts.length === 0) {
+        panel.setState({
+          mode: "error",
+          title: "Nothing new here",
+          message: "This code is either simple, or it only uses concepts you already know. 🎉",
+        });
+        return;
+      }
+      const saved = await store.addMany(concepts, source);
+      if (saved.length === 0) {
+        panel.setState({ mode: "error", title: "Already in your deck", message: "You've already learned these concepts. They'll come back in your daily review." });
+        return;
+      }
+      panel.setState({
+        mode: "lesson",
+        concepts: saved,
+        providerLabel,
+        source,
+        note: truncated
+          ? `Only the first ${maxChars.toLocaleString()} characters of ${source} were sent, because the change was large.`
+          : undefined,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      panel.setState({ mode: "error", title: "Something went wrong", message });
+    }
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("learnloop.learnFromChanges", async () => {
+      const folder = await pickFolder();
+      if (!folder) return;
+      try {
+        const changes = await captureChanges(folder.uri.fsPath);
+        if (!changes) {
+          void vscode.window.showInformationMessage("LearnLoop: no changes found (no uncommitted changes and no commits).");
+          return;
+        }
+        await learn(changes.label, changes.text);
+      } catch (error) {
+        void vscode.window.showErrorMessage(`LearnLoop: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }),
+
+    vscode.commands.registerCommand("learnloop.learnFromSelection", async () => {
+      const editor = vscode.window.activeTextEditor;
+      const text = editor?.document.getText(editor.selection);
+      if (!editor || !text?.trim()) {
+        void vscode.window.showInformationMessage("LearnLoop: select some code first.");
+        return;
+      }
+      await learn("the selected code", text, vscode.workspace.asRelativePath(editor.document.uri));
+    }),
+
+    vscode.commands.registerCommand("learnloop.openDashboard", (notice?: string) => {
+      LearnPanel.show(context, store).setState({
+        mode: "home",
+        stats: store.stats(),
+        recent: store.recent(),
+        notice: typeof notice === "string" ? notice : undefined,
+      });
+    }),
+
+    vscode.commands.registerCommand("learnloop.dailyReview", (all?: boolean) => {
+      const practice = all === true;
+      const concepts = practice ? shuffle(store.all()) : store.due();
+      if (concepts.length === 0) {
+        void vscode.commands.executeCommand(
+          "learnloop.openDashboard",
+          store.all().length ? "Nothing due today. You're all caught up! ✅" : undefined,
+        );
+        return;
+      }
+      LearnPanel.show(context, store).setState({
+        mode: "review",
+        concepts,
+        total: store.all().length,
+        practice,
+        streak: store.stats().streak,
+      });
+    }),
+
+    vscode.commands.registerCommand("learnloop.openNotesApp", async () => {
+      // If another window already serves the port, start() fails but the URL still works.
+      await notes.start();
+      await vscode.env.openExternal(vscode.Uri.parse(notes.url));
+    }),
+
+    vscode.commands.registerCommand("learnloop.saveExerciseDone", async () => {
+      const editor = vscode.window.activeTextEditor;
+      const text = editor?.document.getText() ?? "";
+      const id = text.match(/LearnLoop exercise \[([^\]]+)\]/)?.[1];
+      if (!editor || !id) {
+        void vscode.window.showInformationMessage(
+          "LearnLoop: open an exercise first (“Open in editor” in a lesson), write your code, then run this again.",
+        );
+        return;
+      }
+      const split = text.indexOf("\n\n");
+      const code = (split === -1 ? text : text.slice(split + 2)).trim();
+      const concept = await store.addAttempt(id, code);
+      if (!concept) {
+        void vscode.window.showWarningMessage("LearnLoop: this exercise's concept is no longer in your deck.");
+        return;
+      }
+      const choice = await vscode.window.showInformationMessage(
+        `LearnLoop: exercise “${concept.name}” saved. 🎉`,
+        "Open notes app",
+      );
+      if (choice) void vscode.commands.executeCommand("learnloop.openNotesApp");
+    }),
+
+    vscode.commands.registerCommand("learnloop.setApiKey", async () => {
+      const key = await vscode.window.showInputBox({
+        title: "Anthropic API key",
+        prompt: "Stored in VS Code's secret storage. Create one at console.anthropic.com.",
+        password: true,
+        ignoreFocusOut: true,
+        validateInput: (v) => (v.trim().startsWith("sk-ant-") ? undefined : "Anthropic keys start with sk-ant-"),
+      });
+      if (!key) return;
+      await context.secrets.store(API_KEY_SECRET, key.trim());
+      void vscode.window.showInformationMessage("LearnLoop: API key saved.");
+    }),
+
+    vscode.commands.registerCommand("learnloop.clearApiKey", async () => {
+      await context.secrets.delete(API_KEY_SECRET);
+      void vscode.window.showInformationMessage("LearnLoop: API key removed.");
+    }),
+
+    store.onDidChange(refreshStatus),
+    // Concepts become due at midnight; re-check when the window regains focus.
+    vscode.window.onDidChangeWindowState((s) => {
+      if (s.focused) refreshStatus();
+    }),
+  );
+
+  const timer = setInterval(refreshStatus, 10 * 60_000);
+  context.subscriptions.push({ dispose: () => clearInterval(timer) });
+
+  void maybeRemind(context, store);
+}
+
+async function maybeRemind(context: vscode.ExtensionContext, store: ConceptStore): Promise<void> {
+  if (!vscode.workspace.getConfiguration("learnloop").get<boolean>("dailyReminder", true)) return;
+  const today = new Date().toDateString();
+  if (context.globalState.get(LAST_REMINDER) === today) return;
+  const due = store.due().length;
+  if (due === 0) return;
+  await context.globalState.update(LAST_REMINDER, today);
+  const choice = await vscode.window.showInformationMessage(
+    `LearnLoop: ${due} concept${due > 1 ? "s" : ""} to review today (about ${Math.max(1, Math.round(due * 0.5))} min).`,
+    "Review now",
+    "Later",
+  );
+  if (choice === "Review now") {
+    void vscode.commands.executeCommand("learnloop.dailyReview");
+  }
+}
+
+async function pickFolder(): Promise<vscode.WorkspaceFolder | undefined> {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  if (folders.length === 0) {
+    void vscode.window.showInformationMessage("LearnLoop: open a project folder first.");
+    return undefined;
+  }
+  if (folders.length === 1) return folders[0];
+  const active = vscode.window.activeTextEditor?.document.uri;
+  const fromEditor = active && vscode.workspace.getWorkspaceFolder(active);
+  return fromEditor ?? vscode.window.showWorkspaceFolderPick({ placeHolder: "Which project should LearnLoop read?" });
+}
+
+function shuffle<T>(items: T[]): T[] {
+  const a = items.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export function deactivate(): void {}

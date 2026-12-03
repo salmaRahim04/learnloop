@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LearnLoop · Memory cards</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="#cards">
+        <span class="logo"><span data-icon="logo"></span></span>
+        <span>LearnLoop</span>
+        <span class="pill"><span data-icon="code"></span>VS Code extension</span>
+      </a>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#cards" data-view="cards">Memory cards <span id="due-badge" class="badge" hidden></span></a>
+        <a href="#concepts" data-view="concepts">Concepts &amp; exercises</a>
+      </nav>
+      <div class="right">
+        <div id="stats" class="stats"></div>
+        <div id="meter" class="meter" hidden><div class="track"><div class="fill"></div></div><span class="pct"></span></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="cards" class="view narrow" hidden></section>
+
+    <section id="concepts" hidden>
+      <div class="concepts-layout">
+        <aside class="side">
+          <div class="side-top">
+            <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search concepts" aria-label="Search concepts"><kbd>/</kbd></label>
+            <div class="filters">
+              <button data-filter="all" class="on">All</button>
+              <button data-filter="todo">Exercise to do</button>
+              <button data-filter="done">Exercise done</button>
+              <button data-filter="notes">With notes</button>
+            </div>
+          </div>
+          <ul id="list" class="list"></ul>
+          <div id="sync" class="side-foot"><span class="d"></span><span class="txt">Synced with VS Code</span><span class="ver">127.0.0.1</span></div>
+        </aside>
+        <div id="detail" class="detail"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

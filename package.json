@@ -1,0 +1,164 @@
+{
+  "name": "learnloop",
+  "displayName": "LearnLoop: learn from the code AI writes",
+  "description": "Turns the code your AI assistant just wrote into short lessons, exercises and a daily spaced-repetition quiz.",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#fbf8f3",
+    "theme": "light"
+  },
+  "preview": true,
+  "pricing": "Free",
+  "keywords": [
+    "learn",
+    "learning",
+    "AI",
+    "copilot",
+    "claude",
+    "flashcards",
+    "spaced repetition",
+    "quiz",
+    "exercises",
+    "junior developer"
+  ],
+  "version": "0.1.0",
+  "publisher": "learnloop",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/salmaRahim04/learnloop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/salmaRahim04/learnloop/issues"
+  },
+  "homepage": "https://github.com/salmaRahim04/learnloop#readme",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Education",
+    "AI",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "learnloop.learnFromChanges",
+        "title": "Learn from my latest changes",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.learnFromSelection",
+        "title": "Learn from selected code",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.openDashboard",
+        "title": "Open dashboard",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.openNotesApp",
+        "title": "Open notes app (notes and finished exercises)",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.saveExerciseDone",
+        "title": "Save exercise as done",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.dailyReview",
+        "title": "Start daily review",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.setApiKey",
+        "title": "Set Anthropic API key",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.clearApiKey",
+        "title": "Remove Anthropic API key",
+        "category": "LearnLoop"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "learnloop.learnFromSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@99"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "LearnLoop",
+      "properties": {
+        "learnloop.provider": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "copilot",
+            "anthropic"
+          ],
+          "default": "auto",
+          "markdownDescription": "Which model writes the lessons. `auto` uses your Anthropic API key if one is set, otherwise the Copilot models that VS Code makes available."
+        },
+        "learnloop.anthropicModel": {
+          "type": "string",
+          "default": "claude-haiku-5-5",
+          "markdownDescription": "Claude model used when the provider is Anthropic. The default, `claude-haiku-5-5`, is fast and cheap. `claude-opus-5-5` writes the best lessons but costs more per lesson."
+        },
+        "learnloop.level": {
+          "type": "string",
+          "enum": [
+            "beginner",
+            "junior",
+            "intermediate"
+          ],
+          "default": "junior",
+          "description": "How deep the explanations go."
+        },
+        "learnloop.maxDiffChars": {
+          "type": "number",
+          "default": 60000,
+          "description": "Largest diff sent to the model. Bigger diffs are cut, and LearnLoop tells you when that happens."
+        },
+        "learnloop.dailyReminder": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a reminder once a day when concepts are due for review."
+        },
+        "learnloop.webPort": {
+          "type": "number",
+          "default": 4747,
+          "markdownDescription": "Port of the notes app at `http://127.0.0.1:<port>`. It only listens on your own machine. Reload the window after changing it."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run typecheck && node esbuild.mjs --production && vsce package --no-dependencies",
+    "publish:vscode": "vsce publish --no-dependencies",
+    "publish:openvsx": "ovsx publish learnloop-${npm_package_version}.vsix"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.13.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.95.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
