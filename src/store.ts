@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { ConceptLesson } from "./schema";
+import { AnswerCheck, ConceptLesson } from "./schema";
 
 /** SM-2 scheduling state for one concept. */
 export interface Srs {
@@ -23,6 +23,7 @@ export interface StoredConcept extends ConceptLesson {
 export interface ExerciseAttempt {
   code: string;
   doneAt: number;
+  check?: Pick<AnswerCheck, "verdict" | "feedback">; // AI feedback, when the answer was checked
 }
 
 export interface DeckStats {
@@ -164,11 +165,11 @@ export class ConceptStore {
   }
 
   /** Records a finished exercise. */
-  async addAttempt(id: string, code: string): Promise<StoredConcept | undefined> {
+  async addAttempt(id: string, code: string, check?: ExerciseAttempt["check"]): Promise<StoredConcept | undefined> {
     const all = this.all();
     const concept = all.find((c) => c.id === id);
     if (!concept) return undefined;
-    concept.attempts = [...(concept.attempts ?? []), { code, doneAt: Date.now() }];
+    concept.attempts = [...(concept.attempts ?? []), { code, doneAt: Date.now(), ...(check ? { check } : {}) }];
     await this.save(all);
     return concept;
   }

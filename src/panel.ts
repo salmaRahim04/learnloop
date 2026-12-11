@@ -14,6 +14,8 @@ type FromWebview =
   | { type: "openExercise"; id: string; which: "starter" | "solution" }
   | { type: "startReview"; all?: boolean }
   | { type: "learnChanges" }
+  | { type: "trySample" }
+  | { type: "checkExercise"; id: string }
   | { type: "home" }
   | { type: "openNotesApp" }
   | { type: "copy"; text: string }
@@ -79,6 +81,12 @@ export class LearnPanel {
       case "learnChanges":
         void vscode.commands.executeCommand("learnloop.learnFromChanges");
         break;
+      case "trySample":
+        void vscode.commands.executeCommand("learnloop.trySample");
+        break;
+      case "checkExercise":
+        void vscode.commands.executeCommand("learnloop.checkExercise", msg.id);
+        break;
       case "home":
         void vscode.commands.executeCommand("learnloop.openDashboard");
         break;
@@ -130,7 +138,7 @@ export async function openExerciseDocument(concept: StoredConcept, which: "start
   // The id in the first line lets "Save exercise as done" find the concept again.
   const header =
     which === "starter"
-      ? `${c} LearnLoop exercise [${concept.id}]: ${concept.name}\n${task}\n${c} When it works, run “LearnLoop: Save exercise as done”.\n\n`
+      ? `${c} LearnLoop exercise [${concept.id}]: ${concept.name}\n${task}\n${c} Write your answer below, then click “✅ Check my answer” above (or “💾 Save as done”).\n\n`
       : `${c} LearnLoop solution: ${concept.name}\n${task}\n\n`;
   const body = which === "starter" ? concept.exercise.starterCode : concept.exercise.solution;
   const doc = await vscode.workspace.openTextDocument({ content: header + body, language });

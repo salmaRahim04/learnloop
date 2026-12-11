@@ -21,7 +21,7 @@
     "exercises",
     "junior developer"
   ],
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "learnloop",
   "license": "MIT",
   "repository": {
@@ -57,6 +57,11 @@
         "category": "LearnLoop"
       },
       {
+        "command": "learnloop.trySample",
+        "title": "Try a sample lesson (no setup)",
+        "category": "LearnLoop"
+      },
+      {
         "command": "learnloop.openDashboard",
         "title": "Open dashboard",
         "category": "LearnLoop"
@@ -69,6 +74,16 @@
       {
         "command": "learnloop.saveExerciseDone",
         "title": "Save exercise as done",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.checkExercise",
+        "title": "Check my answer (AI feedback on the open exercise)",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.showHint",
+        "title": "Show the exercise hint",
         "category": "LearnLoop"
       },
       {
@@ -133,6 +148,17 @@
           "type": "boolean",
           "default": true,
           "description": "Show a reminder once a day when concepts are due for review."
+        },
+        "learnloop.suggestLessons": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Offer a lesson when a big change lands in your project (an AI edit, an agent writing files, a large paste). LearnLoop checks the size with git and asks at most once every 20 minutes. Nothing is sent unless you click **Learn from it**."
+        },
+        "learnloop.suggestMinLines": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "description": "How many new lines a change needs before LearnLoop offers a lesson."
         },
         "learnloop.webPort": {
           "type": "number",

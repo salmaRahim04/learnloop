@@ -1,13 +1,18 @@
 import * as vscode from "vscode";
 import { captureChanges } from "./git";
-import { API_KEY_SECRET, generateLesson } from "./llm";
+import { API_KEY_SECRET, checkAnswer, generateLesson } from "./llm";
 import { buildUserPrompt, Level } from "./prompts";
 import { normalizeLesson } from "./schema";
-import { ConceptStore } from "./store";
+import { ConceptStore, StoredConcept } from "./store";
 import { LearnPanel, openExerciseDocument } from "./panel";
 import { NotesServer } from "./webapp";
+import { SAMPLE_LESSON } from "./sample";
+import { ChangeWatcher } from "./watcher";
+import { exerciseCode, exerciseId, ExerciseLensProvider, findExerciseDocument } from "./exercise";
+import { AnswerCheck } from "./schema";
 
 const LAST_REMINDER = "learnloop.lastReminderDay";
+const WELCOMED = "learnloop.welcomed";
 
 export function activate(context: vscode.ExtensionContext): void {
   const store = new ConceptStore(context.globalState);
@@ -24,12 +29,28 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(status);
 
   const log = vscode.window.createOutputChannel("LearnLoop");
+
+  /** AI feedback on an exercise answer. */
+  const check = (concept: StoredConcept, answer: string): Promise<AnswerCheck> => {
+    const cancel = new vscode.CancellationTokenSource();
+    const timeout = setTimeout(() => cancel.cancel(), 90_000);
+    return checkAnswer(
+      context.secrets,
+      { concept: concept.name, language: concept.language, task: concept.exercise.task, solution: concept.exercise.solution, answer },
+      cancel.token,
+    ).finally(() => {
+      clearTimeout(timeout);
+      cancel.dispose();
+    });
+  };
+
   const notes = new NotesServer(
     vscode.Uri.joinPath(context.extensionUri, "media").fsPath,
     store,
     vscode.workspace.getConfiguration("learnloop").get<number>("webPort", 4747),
     log,
     (concept) => openExerciseDocument(concept, "starter"),
+    check,
   );
   context.subscriptions.push(log, notes);
   void notes.start();
@@ -88,20 +109,92 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  const learnFromFolder = async (folder: vscode.WorkspaceFolder) => {
+    try {
+      const changes = await captureChanges(folder.uri.fsPath);
+      if (!changes) {
+        void vscode.window.showInformationMessage("LearnLoop: no changes found (no uncommitted changes and no commits).");
+        return;
+      }
+      watcher.markLearned(folder);
+      await learn(changes.label, changes.text);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`LearnLoop: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const watcher = new ChangeWatcher(learnFromFolder, (line) => log.appendLine(line));
+
+  const conceptById = (id: unknown) => (typeof id === "string" ? store.all().find((c) => c.id === id) : undefined);
+
   context.subscriptions.push(
-    vscode.commands.registerCommand("learnloop.learnFromChanges", async () => {
-      const folder = await pickFolder();
-      if (!folder) return;
+    watcher,
+    vscode.languages.registerCodeLensProvider([{ scheme: "untitled" }, { scheme: "file" }], new ExerciseLensProvider()),
+
+    vscode.commands.registerCommand("learnloop.learnFromChanges", async (folderUri?: vscode.Uri) => {
+      const folder = folderUri instanceof vscode.Uri ? vscode.workspace.getWorkspaceFolder(folderUri) : await pickFolder();
+      if (folder) await learnFromFolder(folder);
+    }),
+
+    vscode.commands.registerCommand("learnloop.trySample", async () => {
+      const existing = store.all().find((c) => c.name.toLowerCase() === SAMPLE_LESSON.name.toLowerCase());
+      const concepts = existing ? [existing] : await store.addMany([SAMPLE_LESSON], "the sample lesson");
+      LearnPanel.show(context, store).setState({
+        mode: "lesson",
+        concepts,
+        providerLabel: "Sample lesson",
+        source: "a sample change",
+        note: "This is a built-in example, so no AI was used. To learn from your own code, let your AI assistant change something, then run “LearnLoop: Learn from my latest changes”, or wait for LearnLoop to offer it.",
+      });
+    }),
+
+    vscode.commands.registerCommand("learnloop.checkExercise", async (id?: string) => {
+      const doc = findExerciseDocument(typeof id === "string" ? id : undefined);
+      const concept = conceptById(doc && exerciseId(doc.lineAt(0).text));
+      if (!doc || !concept) {
+        void vscode.window.showInformationMessage(
+          "LearnLoop: open the exercise first (“Open in editor” in a lesson), write your answer, then check it.",
+        );
+        return;
+      }
+      const answer = exerciseCode(doc.getText());
+      if (!answer || answer === concept.exercise.starterCode.trim()) {
+        void vscode.window.showInformationMessage("LearnLoop: write your answer below the comments first, then check it.");
+        return;
+      }
+      let result: AnswerCheck;
       try {
-        const changes = await captureChanges(folder.uri.fsPath);
-        if (!changes) {
-          void vscode.window.showInformationMessage("LearnLoop: no changes found (no uncommitted changes and no commits).");
-          return;
-        }
-        await learn(changes.label, changes.text);
+        result = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: "LearnLoop is checking your answer…" },
+          () => check(concept, answer),
+        );
       } catch (error) {
         void vscode.window.showErrorMessage(`LearnLoop: ${error instanceof Error ? error.message : String(error)}`);
+        return;
       }
+      const feedback = result.feedback.replace(/`/g, "");
+      if (result.verdict === "correct") {
+        await store.addAttempt(concept.id, answer, { verdict: result.verdict, feedback: result.feedback });
+        const choice = await vscode.window.showInformationMessage(`✅ Correct! ${feedback} (Saved as done.)`, "Compare with the correction");
+        if (choice) await openExerciseDocument(concept, "solution");
+        return;
+      }
+      const title = result.verdict === "almost" ? "🟡 Almost there." : "❌ Not yet.";
+      const choice = await vscode.window.showWarningMessage(`${title} ${feedback}`, ...(result.hint ? ["Show hint"] : []), "Show the correction");
+      if (choice === "Show hint") {
+        void vscode.window.showInformationMessage(`💡 ${result.hint.replace(/`/g, "")}`);
+      } else if (choice === "Show the correction") {
+        await openExerciseDocument(concept, "solution");
+      }
+    }),
+
+    vscode.commands.registerCommand("learnloop.showHint", (id?: string) => {
+      const doc = findExerciseDocument(typeof id === "string" ? id : undefined);
+      const concept = conceptById(id) ?? conceptById(doc && exerciseId(doc.lineAt(0).text));
+      if (!concept) {
+        void vscode.window.showInformationMessage("LearnLoop: open an exercise first (“Open in editor” in a lesson).");
+        return;
+      }
+      void vscode.window.showInformationMessage(`💡 ${concept.exercise.hint.replace(/`/g, "")}`);
     }),
 
     vscode.commands.registerCommand("learnloop.learnFromSelection", async () => {
@@ -148,19 +241,16 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscode.env.openExternal(vscode.Uri.parse(notes.url));
     }),
 
-    vscode.commands.registerCommand("learnloop.saveExerciseDone", async () => {
-      const editor = vscode.window.activeTextEditor;
-      const text = editor?.document.getText() ?? "";
-      const id = text.match(/LearnLoop exercise \[([^\]]+)\]/)?.[1];
-      if (!editor || !id) {
+    vscode.commands.registerCommand("learnloop.saveExerciseDone", async (exId?: string) => {
+      const doc = findExerciseDocument(typeof exId === "string" ? exId : undefined);
+      const id = doc && exerciseId(doc.lineAt(0).text);
+      if (!doc || !id) {
         void vscode.window.showInformationMessage(
           "LearnLoop: open an exercise first (“Open in editor” in a lesson), write your code, then run this again.",
         );
         return;
       }
-      const split = text.indexOf("\n\n");
-      const code = (split === -1 ? text : text.slice(split + 2)).trim();
-      const concept = await store.addAttempt(id, code);
+      const concept = await store.addAttempt(id, exerciseCode(doc.getText()));
       if (!concept) {
         void vscode.window.showWarningMessage("LearnLoop: this exercise's concept is no longer in your deck.");
         return;
@@ -199,6 +289,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const timer = setInterval(refreshStatus, 10 * 60_000);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
+
+  // First run: show the welcome screen once, with the sample lesson button.
+  if (!context.globalState.get(WELCOMED)) {
+    void context.globalState.update(WELCOMED, true);
+    if (store.all().length === 0) void vscode.commands.executeCommand("learnloop.openDashboard");
+  }
 
   void maybeRemind(context, store);
 }

@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as vscode from "vscode";
 import { ConceptStore, StoredConcept } from "./store";
+import { AnswerCheck } from "./schema";
 
 const STATIC: Record<string, { file: string; type: string }> = {
   "/": { file: "app.html", type: "text/html; charset=utf-8" },
@@ -28,6 +29,8 @@ export class NotesServer implements vscode.Disposable {
     private readonly log: vscode.OutputChannel,
     /** Opens the exercise in a VS Code editor tab ("Open in editor" on the page). */
     private readonly openInEditor?: (concept: StoredConcept) => Promise<void>,
+    /** AI feedback on an exercise answer ("Check my answer" on the page). */
+    private readonly checkAnswer?: (concept: StoredConcept, answer: string) => Promise<AnswerCheck>,
   ) {}
 
   get url(): string {
@@ -127,6 +130,28 @@ export class NotesServer implements vscode.Disposable {
       if (!this.openInEditor) return send(res, 501, { error: "Not available" });
       await this.openInEditor(concept);
       send(res, 200, { ok: true });
+      return;
+    }
+
+    const checkRoute = url.pathname.match(/^\/api\/concepts\/([^/]+)\/check$/);
+    if (checkRoute) {
+      const body = await readJson(req);
+      const concept = this.store.all().find((c) => c.id === decodeURIComponent(checkRoute[1]));
+      if (!concept) return send(res, 404, { error: "No such concept" });
+      if (typeof body?.code !== "string" || !body.code.trim()) return send(res, 400, { error: "Write your answer first" });
+      if (!this.checkAnswer) return send(res, 501, { error: "Not available" });
+      let check: AnswerCheck;
+      try {
+        check = await this.checkAnswer(concept, body.code);
+      } catch (error) {
+        return send(res, 502, { error: error instanceof Error ? error.message : String(error) });
+      }
+      // A correct answer counts as a finished exercise.
+      const saved =
+        check.verdict === "correct"
+          ? await this.store.addAttempt(concept.id, body.code, { verdict: check.verdict, feedback: check.feedback })
+          : undefined;
+      send(res, 200, { check, concept: saved ? toApi(saved) : undefined });
       return;
     }
 

@@ -296,7 +296,13 @@
             h("div", { class: "eyebrow" }, "Welcome 👋"),
             h("h1", {}, "Learn from the code ", h("span", { class: "grad" }, "AI writes for you")),
             h("p", { class: "lead" }, "Let your AI assistant write some code, then turn it into a short lesson, a quiz and an exercise. LearnLoop brings each concept back right before you'd forget it."),
-            h("div", { class: "row" }, button("✨ Learn from my latest changes", () => post({ type: "learnChanges" }), "primary big")),
+            h(
+              "div",
+              { class: "row" },
+              button("🎓 Try a sample lesson", () => post({ type: "trySample" }), "primary big", { "data-next": true }),
+              button("✨ Learn from my latest changes", () => post({ type: "learnChanges" }), "secondary big"),
+            ),
+            h("p", { class: "muted small" }, "The sample needs no setup and no AI: it shows the whole loop in 2 minutes."),
             h(
               "ol",
               { class: "how" },
@@ -489,9 +495,11 @@
           "div",
           { class: "row" },
           button("⌨️ Open in editor", () => post({ type: "openExercise", id: c.id, which: "starter" }), "primary"),
+          button("✅ Check my answer", () => post({ type: "checkExercise", id: c.id }), "secondary", { title: "AI feedback on the answer you wrote in the editor, without giving away the solution" }),
           button("🧩 Hint", () => (hint.hidden = !hint.hidden), "secondary"),
           button("👀 Show solution", () => post({ type: "openExercise", id: c.id, which: "solution" }), "ghost"),
         ),
+        h("p", { class: "muted small" }, "Write your answer in the editor tab, then press “Check my answer”: the AI tells you what's right and what's missing."),
         hint,
         next(conceptIndex < state.concepts.length - 1 ? "Next concept →" : "Finish lesson ✓"),
       ];

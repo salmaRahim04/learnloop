@@ -17,6 +17,16 @@ export interface CapturedChanges {
 
 // Files the model learns nothing from, and files that may hold secrets (never sent).
 const SKIP = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.min\.(js|css)|.*\.map|\.env[^/]*|.*\.pem|.*\.key|id_rsa[^/]*|\.npmrc)$/;
+const EXCLUDE = [
+  ":(exclude)package-lock.json",
+  ":(exclude)yarn.lock",
+  ":(exclude)pnpm-lock.yaml",
+  ":(exclude,glob)**/.env*",
+  ":(exclude,glob)**/*.pem",
+  ":(exclude,glob)**/*.key",
+  ":(exclude,glob)**/id_rsa*",
+  ":(exclude,glob)**/.npmrc",
+];
 const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|zip|gz|woff2?|ttf|mp4|mp3|exe|dll|so|dylib)$/i;
 
 /**
@@ -37,16 +47,7 @@ export async function captureChanges(cwd: string): Promise<CapturedChanges | nul
     hasHead = false;
   }
 
-  const exclude = [
-    ":(exclude)package-lock.json",
-    ":(exclude)yarn.lock",
-    ":(exclude)pnpm-lock.yaml",
-    ":(exclude,glob)**/.env*",
-    ":(exclude,glob)**/*.pem",
-    ":(exclude,glob)**/*.key",
-    ":(exclude,glob)**/id_rsa*",
-    ":(exclude,glob)**/.npmrc",
-  ];
+  const exclude = EXCLUDE;
   const tracked = hasHead ? await git(cwd, ["diff", "HEAD", "--", ".", ...exclude]) : "";
 
   const untrackedList = (await git(cwd, ["ls-files", "--others", "--exclude-standard"]))
@@ -74,4 +75,49 @@ export async function captureChanges(cwd: string): Promise<CapturedChanges | nul
     }
   }
   return null;
+}
+
+export interface ChangeStats {
+  files: number;
+  insertions: number;
+}
+
+/** How big the uncommitted change is (tracked diff + new files). Null when the folder is not a git repo. */
+export async function diffStats(cwd: string): Promise<ChangeStats | null> {
+  try {
+    await git(cwd, ["rev-parse", "--is-inside-work-tree"]);
+  } catch {
+    return null;
+  }
+  let files = 0;
+  let insertions = 0;
+  let hasHead = true;
+  try {
+    await git(cwd, ["rev-parse", "--verify", "HEAD"]);
+  } catch {
+    hasHead = false;
+  }
+  if (hasHead) {
+    for (const line of (await git(cwd, ["diff", "HEAD", "--numstat", "--", ".", ...EXCLUDE])).split("\n")) {
+      const [added] = line.split("\t");
+      if (!line.trim()) continue;
+      files++;
+      insertions += Number(added) || 0; // "-" for binary files
+    }
+  }
+  const untracked = (await git(cwd, ["ls-files", "--others", "--exclude-standard"]))
+    .split("\n")
+    .filter((f) => f && !SKIP.test(f) && !BINARY.test(f));
+  for (const file of untracked.slice(0, 30)) {
+    try {
+      const stat = await fs.stat(path.join(cwd, file));
+      if (stat.size > 1_000_000) continue;
+      const content = await fs.readFile(path.join(cwd, file), "utf8");
+      files++;
+      insertions += content.split("\n").length;
+    } catch {
+      // unreadable file: skip it
+    }
+  }
+  return { files, insertions };
 }

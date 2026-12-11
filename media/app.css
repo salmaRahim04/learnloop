@@ -292,3 +292,19 @@ textarea.notes::placeholder { color: var(--faint); }
 .open-note { margin: -2px 0 18px; padding: 10px 14px; border-radius: 12px; background: var(--blue-soft); border: 1px solid var(--blue-border); color: var(--fg); font-size: 14px; }
 .open-note code { font: 12.5px var(--mono); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 1px 6px; }
 .open-note.err { background: var(--bad-soft); border-color: var(--bad-border); }
+
+/* AI feedback on an exercise answer */
+.check-box { margin: 16px 0 0; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-2); font-size: 14.5px; line-height: 1.55; }
+.check-box .check-title { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.check-box .check-title .ic { align-self: center; flex: none; }
+.check-box.good { background: var(--good-soft); border-color: var(--good-border); }
+.check-box.good .check-title .ic, .check-box.good strong { color: var(--good); }
+.check-box.almost { background: var(--amber-soft); border-color: var(--amber-border); }
+.check-box.almost .check-title .ic, .check-box.almost strong { color: var(--amber-fg); }
+.check-box.bad { background: var(--bad-soft); border-color: var(--bad-border); }
+.check-box.bad .check-title .ic, .check-box.bad strong { color: var(--bad); }
+.check-box.info { background: var(--blue-soft); border-color: var(--blue-border); }
+.check-box details { margin-top: 6px; }
+.compare + .check-box, .panel-body > .check-box:first-child { margin: 0 0 16px; }
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }

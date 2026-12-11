@@ -81,3 +81,11 @@ export function parseLessonFromText(text: string): LessonResponse {
   }
   throw new Error(lastError);
 }
+
+// AI feedback on an exercise answer ("Check my answer").
+export const AnswerCheckSchema = z.object({
+  verdict: z.enum(["correct", "almost", "incorrect"]),
+  feedback: z.string(),
+  hint: z.string(),
+});
+export type AnswerCheck = z.infer<typeof AnswerCheckSchema>;

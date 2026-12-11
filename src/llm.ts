@@ -2,8 +2,8 @@ import * as vscode from "vscode";
 import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { LessonResponse, LessonResponseSchema, parseLessonFromText } from "./schema";
-import { JSON_SHAPE_INSTRUCTIONS, SYSTEM_PROMPT } from "./prompts";
+import { AnswerCheck, AnswerCheckSchema, LessonResponse, LessonResponseSchema, parseLessonFromText } from "./schema";
+import { buildCheckPrompt, CHECK_SYSTEM_PROMPT, JSON_SHAPE_INSTRUCTIONS, SYSTEM_PROMPT } from "./prompts";
 
 export const API_KEY_SECRET = "learnloop.anthropicApiKey";
 
@@ -14,23 +14,103 @@ export interface Generated {
   providerLabel: string;
 }
 
+type Provider = { kind: "anthropic"; apiKey: string; model: string } | { kind: "copilot" };
+
+async function resolveProvider(secrets: vscode.SecretStorage): Promise<Provider> {
+  const config = vscode.workspace.getConfiguration("learnloop");
+  const provider = config.get<string>("provider", "auto");
+  const apiKey = await secrets.get(API_KEY_SECRET);
+  if (provider === "anthropic" || (provider === "auto" && apiKey)) {
+    if (!apiKey) {
+      throw new Error("No Anthropic API key set. Run “LearnLoop: Set Anthropic API key”.");
+    }
+    return { kind: "anthropic", apiKey, model: config.get<string>("anthropicModel", "claude-haiku-5-5") };
+  }
+  return { kind: "copilot" };
+}
+
 export async function generateLesson(
   secrets: vscode.SecretStorage,
   userPrompt: string,
   token: vscode.CancellationToken,
 ): Promise<Generated> {
-  const config = vscode.workspace.getConfiguration("learnloop");
-  const provider = config.get<string>("provider", "auto");
-  const apiKey = await secrets.get(API_KEY_SECRET);
-
-  if (provider === "anthropic" || (provider === "auto" && apiKey)) {
-    if (!apiKey) {
-      throw new Error("No Anthropic API key set. Run “LearnLoop: Set Anthropic API key”.");
-    }
-    const model = config.get<string>("anthropicModel", "claude-haiku-5-5");
-    return { lesson: await viaAnthropic(apiKey, model, userPrompt, token), providerLabel: model };
+  const provider = await resolveProvider(secrets);
+  if (provider.kind === "anthropic") {
+    return { lesson: await viaAnthropic(provider.apiKey, provider.model, userPrompt, token), providerLabel: provider.model };
   }
   return viaCopilot(userPrompt, token);
+}
+
+/** Asks the model whether an exercise answer is right, without revealing the solution. */
+export async function checkAnswer(
+  secrets: vscode.SecretStorage,
+  exercise: { concept: string; language: string; task: string; solution: string; answer: string },
+  token: vscode.CancellationToken,
+): Promise<AnswerCheck> {
+  const provider = await resolveProvider(secrets);
+  const userPrompt = buildCheckPrompt(exercise);
+  if (provider.kind === "anthropic") {
+    const client = new Anthropic({ apiKey: provider.apiKey });
+    const abort = new AbortController();
+    const sub = token.onCancellationRequested(() => abort.abort());
+    try {
+      const response = await client.beta.messages.parse(
+        {
+          model: provider.model,
+          max_tokens: 2000,
+          system: CHECK_SYSTEM_PROMPT,
+          messages: [{ role: "user", content: userPrompt }],
+          output_config: { effort: "low", format: betaZodOutputFormat(AnswerCheckSchema) },
+        },
+        { signal: abort.signal },
+      );
+      if (!response.parsed_output) throw new Error("The model's feedback could not be read. Try again.");
+      return response.parsed_output;
+    } catch (error) {
+      throw anthropicError(error);
+    } finally {
+      sub.dispose();
+    }
+  }
+
+  const model = await copilotModel();
+  const tool: vscode.LanguageModelChatTool = {
+    name: CHECK_TOOL,
+    description: "Give the developer feedback on their exercise answer. Always call this exactly once.",
+    inputSchema: toolSchema(AnswerCheckSchema),
+  };
+  const messages = [
+    vscode.LanguageModelChatMessage.User(`${CHECK_SYSTEM_PROMPT}\n\nAnswer by calling the \`${CHECK_TOOL}\` tool.`),
+    vscode.LanguageModelChatMessage.User(userPrompt),
+  ];
+  const { text, toolInput } = await askCopilot(model, messages, token, tool);
+  const parsed = AnswerCheckSchema.safeParse(toolInput ?? jsonIn(text));
+  if (!parsed.success) throw new Error("Copilot's feedback could not be read. Try again.");
+  return parsed.data;
+}
+
+function jsonIn(text: string): unknown {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return undefined;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+}
+
+function anthropicError(error: unknown): unknown {
+  if (error instanceof Anthropic.AuthenticationError) {
+    return new Error("Your Anthropic API key was rejected. Set it again with “LearnLoop: Set Anthropic API key”.");
+  }
+  if (error instanceof Anthropic.RateLimitError) {
+    return new Error("Anthropic rate limit reached. Wait a minute and try again.");
+  }
+  if (error instanceof Anthropic.APIError) {
+    return new Error(`Anthropic API error ${error.status ?? ""}: ${error.message}`);
+  }
+  return error;
 }
 
 async function viaAnthropic(
@@ -75,30 +155,22 @@ async function viaAnthropic(
     }
     return response.parsed_output;
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) {
-      throw new Error("Your Anthropic API key was rejected. Set it again with “LearnLoop: Set Anthropic API key”.");
-    }
-    if (error instanceof Anthropic.RateLimitError) {
-      throw new Error("Anthropic rate limit reached. Wait a minute and try again.");
-    }
-    if (error instanceof Anthropic.APIError) {
-      throw new Error(`Anthropic API error ${error.status ?? ""}: ${error.message}`);
-    }
-    throw error;
+    throw anthropicError(error);
   } finally {
     sub.dispose();
   }
 }
 
 const LESSON_TOOL = "save_lesson";
+const CHECK_TOOL = "give_feedback";
 
-/** JSON schema for the tool, without the "$schema" key that some model providers reject. */
-function lessonToolSchema(): object {
-  const { $schema: _ignored, ...schema } = z.toJSONSchema(LessonResponseSchema) as Record<string, unknown>;
+/** JSON schema for a tool, without the "$schema" key that some model providers reject. */
+function toolSchema(zodSchema: z.ZodType): object {
+  const { $schema: _ignored, ...schema } = z.toJSONSchema(zodSchema) as Record<string, unknown>;
   return schema;
 }
 
-async function viaCopilot(userPrompt: string, token: vscode.CancellationToken): Promise<Generated> {
+async function copilotModel(): Promise<vscode.LanguageModelChat> {
   if (!vscode.lm?.selectChatModels) {
     throw new Error("This editor does not offer built-in language models. Set an Anthropic API key instead.");
   }
@@ -108,7 +180,11 @@ async function viaCopilot(userPrompt: string, token: vscode.CancellationToken): 
       "No Copilot model available. Sign in to GitHub Copilot (the free plan works), or set an Anthropic API key with “LearnLoop: Set Anthropic API key”.",
     );
   }
-  const model = models[0];
+  return models[0];
+}
+
+async function viaCopilot(userPrompt: string, token: vscode.CancellationToken): Promise<Generated> {
+  const model = await copilotModel();
   const providerLabel = `Copilot · ${model.name}`;
 
   // The lesson comes back as a tool call: VS Code hands us already-parsed JSON,
@@ -116,7 +192,7 @@ async function viaCopilot(userPrompt: string, token: vscode.CancellationToken): 
   const tool: vscode.LanguageModelChatTool = {
     name: LESSON_TOOL,
     description: "Save the lesson for the developer. Always call this exactly once with the full lesson.",
-    inputSchema: lessonToolSchema(),
+    inputSchema: toolSchema(LessonResponseSchema),
   };
   const messages = [
     vscode.LanguageModelChatMessage.User(
@@ -166,7 +242,7 @@ async function askCopilot(
     const response = await model.sendRequest(messages, options, token);
     for await (const part of response.stream) {
       if (part instanceof vscode.LanguageModelTextPart) text += part.value;
-      else if (part instanceof vscode.LanguageModelToolCallPart && part.name === LESSON_TOOL) toolInput = part.input;
+      else if (part instanceof vscode.LanguageModelToolCallPart && part.name === tool?.name) toolInput = part.input;
     }
   } catch (error) {
     if (error instanceof vscode.LanguageModelError) {

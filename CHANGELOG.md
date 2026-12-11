@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- **Try a sample lesson:** see the whole loop in 2 minutes, with no setup and no AI. The welcome screen opens once after install.
+- **Lessons offered at the right moment:** after a big change (an AI edit, an agent writing files, a large paste), LearnLoop offers a lesson. It checks the size with git, asks at most once every 20 minutes, and sends nothing unless you accept. Settings: `learnloop.suggestLessons`, `learnloop.suggestMinLines`.
+- **Check my answer:** AI feedback on your exercise (correct, almost, or not yet, with a hint), without revealing the solution. In VS Code (buttons above the exercise) and on the companion page. A correct answer is saved as done.
+
 ## 0.1.0 (preview)
 
 First public release.

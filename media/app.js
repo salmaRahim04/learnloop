@@ -294,7 +294,7 @@
     const due = dueCards();
     const deck = concepts.filter((c) => c.quiz.length).sort((a, b) => a.due - b.due);
     if (!deck.length) {
-      fill($("#cards"), intro(), h("div", { class: "today" }, h("div", { class: "count zero" }, "0"), h("div", {}, h("h2", {}, "No cards yet"), h("p", {}, "Learn from your first change in VS Code and its cards appear here."))));
+      fill($("#cards"), intro(), h("div", { class: "today" }, h("div", { class: "count zero" }, "0"), h("div", {}, h("h2", {}, "No cards yet"), h("p", {}, "Learn from your first change in VS Code and its cards appear here. No AI change yet? Run ", h("code", {}, "LearnLoop: Try a sample lesson"), "."))));
       return;
     }
     fill(
@@ -524,7 +524,7 @@
   function renderDetail() {
     const c = concepts.find((x) => x.id === selectedId);
     if (!c) {
-      fill($("#detail"), h("div", { class: "blank" }, h("h1", {}, "No concepts yet"), h("p", {}, "In VS Code, run “LearnLoop: Learn from my latest changes”. Each concept shows up here with its exercise, explanation and your notes.")));
+      fill($("#detail"), h("div", { class: "blank" }, h("h1", {}, "No concepts yet"), h("p", {}, "In VS Code, run “LearnLoop: Learn from my latest changes”, or “LearnLoop: Try a sample lesson” to see how it works. Each concept shows up here with its exercise, explanation and your notes.")));
       return;
     }
     const openBtn = h("button", { class: "btn vscode", title: "Opens this exercise in a new tab of your VS Code window" }, icon("code"), "Open in editor", icon("external", "sm"));
@@ -597,19 +597,49 @@
       }
     });
 
+    const checkLabel = [icon("zap"), "Check my answer"];
+    const checkBtn = h("button", { class: "btn big", title: "AI feedback on your answer, without giving away the solution" }, checkLabel);
+    const feedback = h("div", { class: "check-box", hidden: true, "aria-live": "polite" });
+    checkBtn.addEventListener("click", async () => {
+      if (!area.value.trim() || area.value.trim() === ex.starterCode.trim()) {
+        showCheck(feedback, { verdict: "info", feedback: "Write your answer in the editor first, then check it." });
+        return;
+      }
+      checkBtn.disabled = true;
+      fill(checkBtn, h("span", { class: "spinner" }), "Checking…");
+      try {
+        const { check, concept } = await api(`/api/concepts/${encodeURIComponent(c.id)}/check`, { code: area.value });
+        if (concept) {
+          // Correct: saved as done, so show the answer next to the correction.
+          replaceConcept(concept);
+          renderStats();
+          renderList();
+          renderDetail();
+          return;
+        }
+        showCheck(feedback, check);
+      } catch (error) {
+        showCheck(feedback, { verdict: "error", feedback: `Couldn't check it: ${error.message}` });
+      }
+      checkBtn.disabled = false;
+      fill(checkBtn, checkLabel);
+    });
+
     const correctionOnly = h("details", {}, h("summary", {}, icon("chevron", "sm"), "Show the correction without answering"), codeBox(ex.solution, `correction.${ext}`, c.language));
     const editor = [
       h("div", { class: "label" }, "Your answer", h("span", { class: "aside" }, "Tab to indent · ⌘↵ to submit")),
       box,
-      h("div", { class: "actions" }, submitBtn, last ? null : correctionOnly),
+      feedback,
+      h("div", { class: "actions" }, checkBtn, submitBtn, last ? null : correctionOnly),
       h(
         "div",
         { class: "or-line" },
         icon("zap", "sm"),
         "Or click ",
         h("strong", {}, "“Open in editor”"),
-        " to write it in VS Code, then run ",
-        h("code", {}, "LearnLoop: Save exercise as done"),
+        " to write it in VS Code, then click ",
+        h("strong", {}, "✅ Check my answer"),
+        " above your code.",
       ),
     ];
 
@@ -621,10 +651,11 @@
       h("div", { class: "task" }, prose(ex.task)),
       last
         ? [
+            last.check ? checkView(last.check) : null,
             h(
               "div",
               { class: "compare" },
-              h("div", {}, h("div", { class: "label" }, "Your answer"), codeBox(last.code || "", `solution.${ext}`, c.language, { wrap: true }), h("div", { class: "attempt-meta" }, fmtDateTime(last.doneAt))),
+              h("div", {}, h("div", { class: "label" }, "Your answer"), codeBox(last.code || "", `solution.${ext}`, c.language, { wrap: true }), h("div", { class: "attempt-meta" }, fmtDateTime(last.doneAt), last.check ? " · checked by AI" : "")),
               h("div", {}, h("div", { class: "label good" }, "Correction"), codeBox(ex.solution, `correction.${ext}`, c.language, { wrap: true })),
             ),
             older.length
@@ -639,6 +670,29 @@
           ]
         : [h("details", {}, h("summary", {}, icon("chevron", "sm"), "Hint"), h("div", { class: "hint-text" }, prose(ex.hint))), editor],
     );
+  }
+
+  const VERDICT = {
+    correct: ["good", "check", "Correct!"],
+    almost: ["almost", "bulb", "Almost there."],
+    incorrect: ["bad", "x", "Not yet."],
+    info: ["info", "bulb", ""],
+    error: ["bad", "x", ""],
+  };
+  function checkView(check) {
+    const [cls, ic, title] = VERDICT[check.verdict] || VERDICT.info;
+    return h(
+      "div",
+      { class: `check-box ${cls}` },
+      h("div", { class: "check-title" }, icon(ic, "sm"), title ? h("strong", {}, title) : null, h("span", {}, inline(check.feedback))),
+      check.hint ? h("details", {}, h("summary", {}, icon("chevron", "sm"), "Show a hint"), h("div", { class: "hint-text" }, inline(check.hint))) : null,
+    );
+  }
+  function showCheck(box, check) {
+    const view = checkView(check);
+    box.className = view.className;
+    box.replaceChildren(...view.childNodes);
+    box.hidden = false;
   }
 
   function lessonPanel(c) {

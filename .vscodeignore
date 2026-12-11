@@ -10,3 +10,4 @@ CONTRIBUTING.md
 media/*.psd
 .claude/**
 .DS_Store
+launch/**
