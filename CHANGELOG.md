@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- **Explain it back:** before the quiz, explain the concept in a sentence or two. The AI says whether it's solid, on the right track, or not quite, and shows a clear way to say it. Your explanation is saved with the concept.
+- **Skills map:** a new tab on the companion page with everything you've learned: concepts by language, mastered cards, exercises done, your streak. Made to screenshot and share, or copy as text.
+- **Official docs links:** each lesson links to 1–2 pages of the official docs (MDN, React, Python…), shown as "Go deeper".
+- **No duplicate cards:** learning the same concept again (for example "useEffect cleanup" twice) strengthens the existing card with the new questions and code instead of creating a second one.
+- **Export to Anki:** run **LearnLoop: Export deck to Anki**, or use the button on the Skills map. One card per quiz question and per exercise, tagged by language and concept.
+
 ## 0.2.0
 
 - **Try a sample lesson:** see the whole loop in 2 minutes, with no setup and no AI. The welcome screen opens once after install.

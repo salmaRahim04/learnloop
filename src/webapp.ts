@@ -4,6 +4,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { ConceptStore, StoredConcept } from "./store";
 import { AnswerCheck } from "./schema";
+import { ankiExport } from "./anki";
 
 const STATIC: Record<string, { file: string; type: string }> = {
   "/": { file: "app.html", type: "text/html; charset=utf-8" },
@@ -104,6 +105,17 @@ export class NotesServer implements vscode.Disposable {
       return;
     }
 
+    if (method === "GET" && url.pathname === "/api/export/anki") {
+      res.writeHead(200, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="learnloop-anki.txt"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(ankiExport(this.store.all()));
+      return;
+    }
+
     if (method !== "POST") return send(res, 404, { error: "Not found" });
 
     // Writes must come from the app's own page: other websites can't send these headers.
@@ -200,6 +212,9 @@ function toApi(c: StoredConcept) {
     intervalDays: c.srs.intervalDays,
     notes: c.notes ?? "",
     attempts: c.attempts ?? [],
+    docs: c.docs ?? [],
+    explained: c.explained ?? [],
+    timesSeen: c.timesSeen ?? 1,
   };
 }
 

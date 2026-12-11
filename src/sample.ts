@@ -48,6 +48,10 @@ export const SAMPLE_LESSON: ConceptLesson = {
         "Debouncing is for bursts of events where only the final state matters, like autosave after typing stops.",
     },
   ],
+  docs: [
+    { title: "MDN: setTimeout()", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout" },
+    { title: "MDN: clearTimeout()", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/clearTimeout" },
+  ],
   exercise: {
     task: "Write `debounce(fn, ms)`: it returns a function that only calls `fn` (with the latest arguments) once `ms` milliseconds have passed without a new call.",
     starterCode: "function debounce(fn, ms) {\n  // your code\n}\n\n// Try it:\nconst log = debounce((x) => console.log(x), 200);\nlog(1); log(2); log(3); // should print only 3",

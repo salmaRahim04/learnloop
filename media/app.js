@@ -56,6 +56,9 @@
     file: ["path:M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "path:M14 2v4a2 2 0 0 0 2 2h4"],
     cards: ["rect:2,6,14,14,2", "path:M8 2h10a4 4 0 0 1 4 4v10"],
     arrow: ["path:M5 12h14", "path:m12 5 7 7-7 7"],
+    book: ["path:M12 7v14", "path:M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"],
+    download: ["path:M12 15V3", "path:M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "path:m7 10 5 5 5-5"],
+    share: ["circle:18,5,3", "circle:6,12,3", "circle:18,19,3", "path:m8.59 13.51 6.83 3.98", "path:m15.41 6.51-6.82 3.98"],
   };
   function icon(name, cls = "") {
     const NS = "http://www.w3.org/2000/svg";
@@ -122,8 +125,9 @@
     try {
       await navigator.clipboard.writeText(text);
       const label = btn.lastChild;
+      const before = label.textContent;
       label.textContent = "Copied";
-      setTimeout(() => (label.textContent = "Copy"), 1200);
+      setTimeout(() => (label.textContent = before), 1200);
     } catch {
       /* clipboard can be blocked; nothing else to do */
     }
@@ -222,10 +226,12 @@
 
   // ───────── Header ─────────
   function route() {
-    const view = location.hash === "#concepts" || location.hash === "#notes" ? "concepts" : "cards";
+    const view = location.hash === "#concepts" || location.hash === "#notes" ? "concepts" : location.hash === "#skills" ? "skills" : "cards";
     document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.view === view));
     $("#cards").hidden = view !== "cards";
     $("#concepts").hidden = view !== "concepts";
+    $("#skills").hidden = view !== "skills";
+    if (view === "skills") renderSkills();
     updateBadge();
     // Redraw the cards home only when entering the view, so a session or its results stay put.
     if (view === "cards" && currentView !== "cards" && !session) renderCardsHome();
@@ -702,13 +708,137 @@
       "Explanation",
       null,
       h("div", { class: "why" }, h("p", {}, h("strong", {}, "Why it matters. "), inline(c.whyItMatters)), prose(c.explanation)),
+      explainedView(c),
       c.codeExcerpt
         ? [
             h("div", { class: "from" }, "From your code", c.file ? [h("span", { class: "sep" }, "•"), h("span", { class: "file" }, c.file)] : null),
             codeBox(c.codeExcerpt, c.file || `excerpt.${fileExt(c.language)}`, c.language),
           ]
         : null,
+      docsLinks(c.docs),
     );
+  }
+
+  function docsLinks(docs) {
+    const safe = (docs || []).filter((d) => /^https:\/\//.test(d.url || ""));
+    if (!safe.length) return null;
+    return h(
+      "div",
+      { class: "docs" },
+      h("span", { class: "docs-label" }, icon("book", "sm"), "Go deeper"),
+      safe.map((d) => h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", title: d.url }, d.title, icon("external", "sm"))),
+    );
+  }
+
+  /** The developer's last "Explain it back" answer, with its grade. */
+  function explainedView(c) {
+    const last = (c.explained || [])[c.explained.length - 1];
+    if (!last) return null;
+    const [cls, ic, title] = { solid: ["good", "check", "Solid"], partial: ["almost", "bulb", "On the right track"], off: ["bad", "x", "Not quite"] }[last.verdict] || ["info", "bulb", ""];
+    return h(
+      "div",
+      { class: `check-box ${cls}` },
+      h("div", { class: "check-title" }, icon(ic, "sm"), h("strong", {}, `Your explanation · ${title}`)),
+      h("p", { class: "explained-text" }, `“${last.text}”`),
+      h("div", { class: "muted-line" }, inline(last.feedback)),
+    );
+  }
+
+  // ───────── Skills map (made to be screenshotted and shared) ─────────
+  function renderSkills() {
+    if (!concepts.length) {
+      fill($("#skills"), h("div", { class: "blank" }, h("h1", {}, "Your skills map is empty"), h("p", {}, "Learn your first concept in VS Code (or run “LearnLoop: Try a sample lesson”) and it shows up here.")));
+      return;
+    }
+    const byLang = new Map();
+    for (const c of concepts) {
+      const key = (c.language || "Other").trim();
+      const g = byLang.get(key) || { name: key, total: 0, mastered: 0 };
+      g.total++;
+      if (c.mastered) g.mastered++;
+      byLang.set(key, g);
+    }
+    const groups = [...byLang.values()].sort((a, b) => b.total - a.total);
+    const max = groups[0].total;
+    const mastered = concepts.filter((c) => c.mastered).length;
+    const exercises = concepts.filter((c) => c.attempts.length).length;
+    const explained = concepts.filter((c) => (c.explained || []).length).length;
+    const since = Math.min(...concepts.map((c) => c.createdAt));
+
+    const card = h(
+      "div",
+      { class: "skills-card" },
+      h(
+        "div",
+        { class: "skills-head" },
+        h("span", { class: "logo" }, icon("logo")),
+        h("div", {}, h("div", { class: "skills-brand" }, "LearnLoop"), h("div", { class: "skills-sub" }, `Skills map · since ${fmtDate(since)}`)),
+      ),
+      h(
+        "div",
+        { class: "skills-hero" },
+        h("div", { class: "big" }, String(concepts.length)),
+        h("div", {}, h("strong", {}, concepts.length === 1 ? "concept learned" : "concepts learned"), h("span", {}, "from the code my AI wrote")),
+      ),
+      h(
+        "div",
+        { class: "skills-stats" },
+        statBox(mastered, "mastered", "good"),
+        statBox(exercises, exercises === 1 ? "exercise done" : "exercises done", "orange"),
+        statBox(explained, "explained back", "purple"),
+        statBox(stats?.streak ?? 0, "day streak", "yellow"),
+      ),
+      h(
+        "div",
+        { class: "skills-bars" },
+        groups.slice(0, 8).map((g) =>
+          h(
+            "div",
+            { class: "bar-row" },
+            h("span", { class: "bar-name" }, g.name),
+            h(
+              "span",
+              { class: "bar-track" },
+              h("span", { class: "bar-fill", style: `width:${(g.total / max) * 100}%` }, h("span", { class: "bar-mastered", style: `width:${(g.mastered / g.total) * 100}%` })),
+            ),
+            h("span", { class: "bar-count" }, String(g.total)),
+          ),
+        ),
+      ),
+      h(
+        "div",
+        { class: "skills-cloud" },
+        concepts
+          .slice()
+          .sort((a, b) => Number(b.mastered) - Number(a.mastered) || a.name.localeCompare(b.name))
+          .slice(0, 40)
+          .map((c) => h("span", { class: `tag ${c.mastered ? "good" : ""}` }, c.mastered ? icon("check", "sm") : null, c.name)),
+      ),
+      h("div", { class: "skills-foot" }, h("span", {}, h("span", { class: "legend m" }), "mastered"), h("span", {}, h("span", { class: "legend l" }), "learning"), h("span", { class: "made" }, "learnloop · VS Code extension")),
+    );
+
+    const copyBtn = h("button", { class: "btn" }, icon("share", "sm"), "Copy as text");
+    copyBtn.addEventListener("click", () => {
+      const text =
+        `I've learned ${concepts.length} programming concepts from the code my AI wrote (${mastered} mastered) with LearnLoop:\n` +
+        groups.map((g) => `• ${g.name}: ${g.total}`).join("\n");
+      copyText(text, copyBtn);
+    });
+    fill(
+      $("#skills"),
+      h("div", { class: "skills-intro" }, h("h1", {}, "Your skills map"), h("p", {}, "Everything you learned from your AI's code. Take a screenshot of the card to share it.")),
+      card,
+      h(
+        "div",
+        { class: "row center skills-actions" },
+        copyBtn,
+        h("a", { class: "btn", href: "/api/export/anki", download: "learnloop-anki.txt", title: "A file Anki imports with File → Import" }, icon("download", "sm"), "Export to Anki"),
+      ),
+    );
+  }
+
+  function statBox(value, label, color) {
+    return h("div", { class: `stat-box ${color}` }, h("strong", {}, String(value)), h("span", {}, label));
   }
 
   function notesPanel(c) {

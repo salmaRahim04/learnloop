@@ -16,6 +16,7 @@ type FromWebview =
   | { type: "learnChanges" }
   | { type: "trySample" }
   | { type: "checkExercise"; id: string }
+  | { type: "explain"; id: string; text: string }
   | { type: "home" }
   | { type: "openNotesApp" }
   | { type: "copy"; text: string }
@@ -84,6 +85,15 @@ export class LearnPanel {
       case "trySample":
         void vscode.commands.executeCommand("learnloop.trySample");
         break;
+      case "explain": {
+        try {
+          const result = await vscode.commands.executeCommand("learnloop.gradeExplanation", msg.id, msg.text);
+          void this.panel.webview.postMessage({ type: "explainResult", id: msg.id, result });
+        } catch (error) {
+          void this.panel.webview.postMessage({ type: "explainResult", id: msg.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        break;
+      }
       case "checkExercise":
         void vscode.commands.executeCommand("learnloop.checkExercise", msg.id);
         break;

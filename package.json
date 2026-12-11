@@ -21,7 +21,7 @@
     "exercises",
     "junior developer"
   ],
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "learnloop",
   "license": "MIT",
   "repository": {
@@ -84,6 +84,11 @@
       {
         "command": "learnloop.showHint",
         "title": "Show the exercise hint",
+        "category": "LearnLoop"
+      },
+      {
+        "command": "learnloop.exportAnki",
+        "title": "Export deck to Anki",
         "category": "LearnLoop"
       },
       {

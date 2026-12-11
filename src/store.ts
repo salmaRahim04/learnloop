@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { AnswerCheck, ConceptLesson } from "./schema";
+import { AnswerCheck, ConceptLesson, ExplanationGrade, safeDocs } from "./schema";
 
 /** SM-2 scheduling state for one concept. */
 export interface Srs {
@@ -18,6 +18,20 @@ export interface StoredConcept extends ConceptLesson {
   nextQuestion: number; // rotates through the quiz on each review
   notes?: string; // the developer's own notes (missing on concepts saved before notes existed)
   attempts?: ExerciseAttempt[]; // exercises the developer finished
+  explained?: Explained[]; // "Explain it back" answers, newest last
+  timesSeen?: number; // how many lessons taught this concept (merged duplicates)
+}
+
+export interface Explained {
+  text: string;
+  verdict: ExplanationGrade["verdict"];
+  feedback: string;
+  at: number;
+}
+
+export interface AddResult {
+  added: StoredConcept[]; // brand-new cards
+  merged: StoredConcept[]; // existing cards strengthened with this lesson
 }
 
 export interface ExerciseAttempt {
@@ -73,14 +87,23 @@ export class ConceptStore {
     return this.all().map((c) => c.name);
   }
 
-  /** Saves new concepts. A concept with the same name as an existing one is skipped. */
-  async addMany(lessons: ConceptLesson[], source: string): Promise<StoredConcept[]> {
+  /**
+   * Saves new concepts. A lesson about a concept already in the deck ("useEffect cleanup" vs
+   * "React useEffect cleanup") strengthens that card instead: new quiz questions, the newest
+   * code example, extra doc links, and a review tomorrow.
+   */
+  async addMany(lessons: ConceptLesson[], source: string, now = Date.now()): Promise<AddResult> {
     const existing = this.all();
-    const names = new Set(existing.map((c) => c.name.toLowerCase()));
     const added: StoredConcept[] = [];
+    const merged: StoredConcept[] = [];
     for (const lesson of lessons) {
-      if (names.has(lesson.name.toLowerCase())) continue;
-      names.add(lesson.name.toLowerCase());
+      const twin = [...existing, ...added].find((c) => sameConcept(c.name, lesson.name));
+      if (twin) {
+        if (added.includes(twin)) continue; // the same lesson listed twice
+        mergeInto(twin, lesson, now);
+        if (!merged.includes(twin)) merged.push(twin);
+        continue;
+      }
       added.push({
         ...lesson,
         id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -91,10 +114,21 @@ export class ConceptStore {
         nextQuestion: 0,
         notes: "",
         attempts: [],
+        timesSeen: 1,
       });
     }
     await this.save([...existing, ...added]);
-    return added;
+    return { added, merged };
+  }
+
+  /** Saves an "Explain it back" answer with its grade (keeps the last 5). */
+  async addExplanation(id: string, entry: Explained): Promise<StoredConcept | undefined> {
+    const all = this.all();
+    const concept = all.find((c) => c.id === id);
+    if (!concept) return undefined;
+    concept.explained = [...(concept.explained ?? []), entry].slice(-5);
+    await this.save(all);
+    return concept;
   }
 
   /** Records one review answer and schedules the next review. */
@@ -204,4 +238,44 @@ function startOfDay(ms: number): number {
   const d = new Date(ms);
   d.setHours(0, 0, 0, 0);
   return d.getTime();
+}
+
+const MAX_QUIZ = 9;
+// Words that say which stack, not which concept: "React useEffect cleanup" = "useEffect cleanup".
+const STACK_WORDS = new Set(["react", "js", "javascript", "typescript", "ts", "python", "node", "nodejs", "sql", "css", "html", "in", "the", "a", "an", "with", "using", "and", "of", "for"]);
+
+function conceptWords(name: string): string[] {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((w) => w && !STACK_WORDS.has(w))
+    .map((w) => (w.length > 4 && w.endsWith("s") ? w.slice(0, -1) : w));
+}
+
+/** Same concept: same words once stack words are ignored, or a 2+ word name contained in the other. */
+export function sameConcept(a: string, b: string): boolean {
+  const wa = conceptWords(a);
+  const wb = conceptWords(b);
+  if (!wa.length || !wb.length) return a.trim().toLowerCase() === b.trim().toLowerCase();
+  const [small, big] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  const contained = small.every((w) => big.includes(w));
+  if (small.length === big.length) return contained;
+  return contained && small.length >= 2;
+}
+
+function mergeInto(card: StoredConcept, lesson: ConceptLesson, now: number): void {
+  const seen = new Set(card.quiz.map((q) => q.question.trim().toLowerCase()));
+  const fresh = lesson.quiz.filter((q) => !seen.has(q.question.trim().toLowerCase()));
+  card.quiz = [...card.quiz, ...fresh].slice(-MAX_QUIZ);
+  if (lesson.codeExcerpt.trim()) {
+    card.codeExcerpt = lesson.codeExcerpt; // the newest real example
+    card.file = lesson.file;
+  }
+  const urls = new Set((card.docs ?? []).map((d) => d.url));
+  card.docs = safeDocs([...(card.docs ?? []), ...(lesson.docs ?? []).filter((d) => !urls.has(d.url))]);
+  card.timesSeen = (card.timesSeen ?? 1) + 1;
+  // Meeting it again in real code is the best moment to review it.
+  card.srs = { ...card.srs, due: Math.min(card.srs.due, startOfDay(now + DAY)) };
+  card.nextQuestion = card.nextQuestion % Math.max(card.quiz.length, 1);
 }

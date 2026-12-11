@@ -1,6 +1,7 @@
+import * as os from "os";
 import * as vscode from "vscode";
 import { captureChanges } from "./git";
-import { API_KEY_SECRET, checkAnswer, generateLesson } from "./llm";
+import { API_KEY_SECRET, checkAnswer, generateLesson, gradeExplanation } from "./llm";
 import { buildUserPrompt, Level } from "./prompts";
 import { normalizeLesson } from "./schema";
 import { ConceptStore, StoredConcept } from "./store";
@@ -10,6 +11,7 @@ import { SAMPLE_LESSON } from "./sample";
 import { ChangeWatcher } from "./watcher";
 import { exerciseCode, exerciseId, ExerciseLensProvider, findExerciseDocument } from "./exercise";
 import { AnswerCheck } from "./schema";
+import { ankiExport } from "./anki";
 
 const LAST_REMINDER = "learnloop.lastReminderDay";
 const WELCOMED = "learnloop.welcomed";
@@ -89,19 +91,19 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         return;
       }
-      const saved = await store.addMany(concepts, source);
-      if (saved.length === 0) {
-        panel.setState({ mode: "error", title: "Already in your deck", message: "You've already learned these concepts. They'll come back in your daily review." });
-        return;
-      }
+      const { added, merged } = await store.addMany(concepts, source);
+      const notes = [
+        merged.length
+          ? `${merged.map((c) => `“${c.name}”`).join(" and ")} ${merged.length > 1 ? "were" : "was"} already in your deck: this lesson strengthened the same card (new questions, your newest code example) instead of making a second one. It comes back in tomorrow's review.`
+          : "",
+        truncated ? `Only the first ${maxChars.toLocaleString()} characters of ${source} were sent, because the change was large.` : "",
+      ].filter(Boolean);
       panel.setState({
         mode: "lesson",
-        concepts: saved,
+        concepts: [...added, ...merged],
         providerLabel,
         source,
-        note: truncated
-          ? `Only the first ${maxChars.toLocaleString()} characters of ${source} were sent, because the change was large.`
-          : undefined,
+        note: notes.length ? notes.join("\n\n") : undefined,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -137,7 +139,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand("learnloop.trySample", async () => {
       const existing = store.all().find((c) => c.name.toLowerCase() === SAMPLE_LESSON.name.toLowerCase());
-      const concepts = existing ? [existing] : await store.addMany([SAMPLE_LESSON], "the sample lesson");
+      const concepts = existing ? [existing] : (await store.addMany([SAMPLE_LESSON], "the sample lesson")).added;
       LearnPanel.show(context, store).setState({
         mode: "lesson",
         concepts,
@@ -185,6 +187,46 @@ export function activate(context: vscode.ExtensionContext): void {
       } else if (choice === "Show the correction") {
         await openExerciseDocument(concept, "solution");
       }
+    }),
+
+    // Internal (used by the panel): grades an "Explain it back" answer and saves it.
+    vscode.commands.registerCommand("learnloop.gradeExplanation", async (id: string, text: string) => {
+      const concept = conceptById(id);
+      if (!concept) throw new Error("This concept is no longer in your deck.");
+      if (typeof text !== "string" || !text.trim()) throw new Error("Write your explanation first.");
+      const cancel = new vscode.CancellationTokenSource();
+      const timeout = setTimeout(() => cancel.cancel(), 90_000);
+      try {
+        const grade = await gradeExplanation(
+          context.secrets,
+          { name: concept.name, language: concept.language, summary: concept.summary, explanation: concept.explanation, text: text.slice(0, 2000) },
+          cancel.token,
+        );
+        await store.addExplanation(concept.id, { text: text.slice(0, 2000), verdict: grade.verdict, feedback: grade.feedback, at: Date.now() });
+        return grade;
+      } finally {
+        clearTimeout(timeout);
+        cancel.dispose();
+      }
+    }),
+
+    vscode.commands.registerCommand("learnloop.exportAnki", async () => {
+      const concepts = store.all();
+      if (!concepts.length) {
+        void vscode.window.showInformationMessage("LearnLoop: your deck is empty. Learn something first, or try the sample lesson.");
+        return;
+      }
+      const target = await vscode.window.showSaveDialog({
+        title: "Export your LearnLoop deck for Anki",
+        defaultUri: vscode.Uri.joinPath(vscode.Uri.file(os.homedir()), "learnloop-anki.txt"),
+        filters: { "Anki import file": ["txt"] },
+      });
+      if (!target) return;
+      await vscode.workspace.fs.writeFile(target, Buffer.from(ankiExport(concepts), "utf8"));
+      const cards = concepts.reduce((n, c) => n + c.quiz.length + (c.exercise?.solution ? 1 : 0), 0);
+      void vscode.window.showInformationMessage(
+        `LearnLoop: ${cards} cards exported. In Anki: File → Import, then pick ${target.path.split("/").pop()}.`,
+      );
     }),
 
     vscode.commands.registerCommand("learnloop.showHint", (id?: string) => {

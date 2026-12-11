@@ -27,6 +27,7 @@ export const ConceptLessonSchema = z.object({
   file: z.string(),
   quiz: z.array(QuizQuestionSchema),
   exercise: ExerciseSchema,
+  docs: z.array(z.object({ title: z.string(), url: z.string() })),
 });
 
 export const LessonResponseSchema = z.object({
@@ -50,6 +51,7 @@ export function normalizeLesson(raw: LessonResponse, maxConcepts = 2): LessonRes
           q.answerIndex < q.choices.length,
       ),
     }))
+    .map((c) => ({ ...c, docs: safeDocs(c.docs) }))
     .filter((c) => c.name.trim() && c.quiz.length > 0)
     .slice(0, maxConcepts);
   return { concepts };
@@ -75,7 +77,7 @@ export function parseLessonFromText(text: string): LessonResponse {
       lastError = `invalid JSON (${error instanceof Error ? error.message : String(error)})`;
       continue;
     }
-    const result = LessonResponseSchema.safeParse(json);
+    const result = LessonResponseSchema.safeParse(withDocs(json));
     if (result.success) return result.data;
     lastError = `the JSON did not match the lesson format (${result.error.issues[0]?.message ?? "unknown"})`;
   }
@@ -89,3 +91,34 @@ export const AnswerCheckSchema = z.object({
   hint: z.string(),
 });
 export type AnswerCheck = z.infer<typeof AnswerCheckSchema>;
+
+// Grade for the developer's own one-sentence explanation ("Explain it back").
+export const ExplanationGradeSchema = z.object({
+  verdict: z.enum(["solid", "partial", "off"]),
+  feedback: z.string(),
+  betterVersion: z.string(),
+});
+export type ExplanationGrade = z.infer<typeof ExplanationGradeSchema>;
+
+/** Keeps at most 3 https links with a title; anything else (javascript:, http:, junk) is dropped. */
+export function safeDocs(docs: { title: string; url: string }[] | undefined): { title: string; url: string }[] {
+  return (docs ?? [])
+    .filter((d) => {
+      try {
+        return d.title.trim() !== "" && new URL(d.url).protocol === "https:";
+      } catch {
+        return false;
+      }
+    })
+    .slice(0, 3);
+}
+
+/** Lessons from older prompts or lenient models may lack "docs": default it to an empty list. */
+export function withDocs(json: unknown): unknown {
+  if (json && typeof json === "object" && Array.isArray((json as { concepts?: unknown }).concepts)) {
+    for (const c of (json as { concepts: Record<string, unknown>[] }).concepts) {
+      if (c && typeof c === "object" && !Array.isArray(c.docs)) c.docs = [];
+    }
+  }
+  return json;
+}

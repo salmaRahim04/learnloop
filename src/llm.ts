@@ -2,8 +2,8 @@ import * as vscode from "vscode";
 import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { AnswerCheck, AnswerCheckSchema, LessonResponse, LessonResponseSchema, parseLessonFromText } from "./schema";
-import { buildCheckPrompt, CHECK_SYSTEM_PROMPT, JSON_SHAPE_INSTRUCTIONS, SYSTEM_PROMPT } from "./prompts";
+import { AnswerCheck, AnswerCheckSchema, ExplanationGrade, ExplanationGradeSchema, LessonResponse, LessonResponseSchema, parseLessonFromText, withDocs } from "./schema";
+import { buildCheckPrompt, buildExplainPrompt, CHECK_SYSTEM_PROMPT, EXPLAIN_SYSTEM_PROMPT, JSON_SHAPE_INSTRUCTIONS, SYSTEM_PROMPT } from "./prompts";
 
 export const API_KEY_SECRET = "learnloop.anthropicApiKey";
 
@@ -42,13 +42,32 @@ export async function generateLesson(
 }
 
 /** Asks the model whether an exercise answer is right, without revealing the solution. */
-export async function checkAnswer(
+export function checkAnswer(
   secrets: vscode.SecretStorage,
   exercise: { concept: string; language: string; task: string; solution: string; answer: string },
   token: vscode.CancellationToken,
 ): Promise<AnswerCheck> {
+  return askStructured(secrets, CHECK_SYSTEM_PROMPT, buildCheckPrompt(exercise), AnswerCheckSchema, token);
+}
+
+/** Grades the developer's one-sentence explanation of a concept ("Explain it back"). */
+export function gradeExplanation(
+  secrets: vscode.SecretStorage,
+  concept: { name: string; language: string; summary: string; explanation: string; text: string },
+  token: vscode.CancellationToken,
+): Promise<ExplanationGrade> {
+  return askStructured(secrets, EXPLAIN_SYSTEM_PROMPT, buildExplainPrompt(concept), ExplanationGradeSchema, token);
+}
+
+/** One short structured answer (feedback, grades) from Claude or Copilot. */
+async function askStructured<T>(
+  secrets: vscode.SecretStorage,
+  system: string,
+  userPrompt: string,
+  schema: z.ZodType<T>,
+  token: vscode.CancellationToken,
+): Promise<T> {
   const provider = await resolveProvider(secrets);
-  const userPrompt = buildCheckPrompt(exercise);
   if (provider.kind === "anthropic") {
     const client = new Anthropic({ apiKey: provider.apiKey });
     const abort = new AbortController();
@@ -58,14 +77,14 @@ export async function checkAnswer(
         {
           model: provider.model,
           max_tokens: 2000,
-          system: CHECK_SYSTEM_PROMPT,
+          system,
           messages: [{ role: "user", content: userPrompt }],
-          output_config: { effort: "low", format: betaZodOutputFormat(AnswerCheckSchema) },
+          output_config: { effort: "low", format: betaZodOutputFormat(schema) },
         },
         { signal: abort.signal },
       );
       if (!response.parsed_output) throw new Error("The model's feedback could not be read. Try again.");
-      return response.parsed_output;
+      return response.parsed_output as T;
     } catch (error) {
       throw anthropicError(error);
     } finally {
@@ -75,16 +94,16 @@ export async function checkAnswer(
 
   const model = await copilotModel();
   const tool: vscode.LanguageModelChatTool = {
-    name: CHECK_TOOL,
-    description: "Give the developer feedback on their exercise answer. Always call this exactly once.",
-    inputSchema: toolSchema(AnswerCheckSchema),
+    name: FEEDBACK_TOOL,
+    description: "Give the developer your feedback. Always call this exactly once.",
+    inputSchema: toolSchema(schema),
   };
   const messages = [
-    vscode.LanguageModelChatMessage.User(`${CHECK_SYSTEM_PROMPT}\n\nAnswer by calling the \`${CHECK_TOOL}\` tool.`),
+    vscode.LanguageModelChatMessage.User(`${system}\n\nAnswer by calling the \`${FEEDBACK_TOOL}\` tool.`),
     vscode.LanguageModelChatMessage.User(userPrompt),
   ];
   const { text, toolInput } = await askCopilot(model, messages, token, tool);
-  const parsed = AnswerCheckSchema.safeParse(toolInput ?? jsonIn(text));
+  const parsed = schema.safeParse(toolInput ?? jsonIn(text));
   if (!parsed.success) throw new Error("Copilot's feedback could not be read. Try again.");
   return parsed.data;
 }
@@ -162,7 +181,7 @@ async function viaAnthropic(
 }
 
 const LESSON_TOOL = "save_lesson";
-const CHECK_TOOL = "give_feedback";
+const FEEDBACK_TOOL = "give_feedback";
 
 /** JSON schema for a tool, without the "$schema" key that some model providers reject. */
 function toolSchema(zodSchema: z.ZodType): object {
@@ -206,7 +225,7 @@ async function viaCopilot(userPrompt: string, token: vscode.CancellationToken): 
     const { text, toolInput } = await askCopilot(model, messages, token, attempt === 1 ? tool : undefined);
 
     if (toolInput !== undefined) {
-      const parsed = LessonResponseSchema.safeParse(toolInput);
+      const parsed = LessonResponseSchema.safeParse(withDocs(toolInput));
       if (parsed.success) return { lesson: parsed.data, providerLabel };
       lastError = `the lesson did not match the expected format (${parsed.error.issues[0]?.message ?? "unknown"})`;
     } else {
