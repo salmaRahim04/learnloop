@@ -101,7 +101,7 @@ export class NotesServer implements vscode.Disposable {
     }
 
     if (method === "GET" && url.pathname === "/api/concepts") {
-      send(res, 200, { concepts: this.store.all().map(toApi), stats: this.store.stats() });
+      send(res, 200, { concepts: this.store.all().map(toApi), stats: this.store.stats(), theme: vscodeTheme() });
       return;
     }
 
@@ -245,4 +245,10 @@ function readJson(req: http.IncomingMessage): Promise<any> {
     });
     req.on("error", reject);
   });
+}
+
+/** "dark" or "light", following VS Code's color theme so the page matches the LearnLoop panel. */
+function vscodeTheme(): "dark" | "light" {
+  const kind = vscode.window.activeColorTheme?.kind;
+  return kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast ? "dark" : "light";
 }

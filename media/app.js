@@ -1,5 +1,7 @@
 // LearnLoop web companion. All text is set with textContent: lessons come from a model and notes from the user.
 (() => {
+  // Until VS Code tells us its theme (in /api/concepts), follow the system setting.
+  document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   let concepts = [];
   let selectedId = new URLSearchParams(location.search).get("c");
   let filter = "all";
@@ -208,6 +210,7 @@
       const data = await api("/api/concepts");
       concepts = data.concepts.sort((a, b) => b.createdAt - a.createdAt);
       stats = data.stats;
+      if (data.theme) document.documentElement.dataset.theme = data.theme;
       if (!concepts.some((c) => c.id === selectedId)) selectedId = concepts[0]?.id ?? null;
       setSync(true);
       renderStats();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- The companion web page now has a dark mode and follows your VS Code theme, so it matches the LearnLoop panel.
+
 ## 0.3.0
 
 - **Explain it back:** before the quiz, explain the concept in a sentence or two. The AI says whether it's solid, on the right track, or not quite, and shows a clear way to say it. Your explanation is saved with the concept.

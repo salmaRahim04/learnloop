@@ -28,6 +28,42 @@
   --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
+  --tab-shadow: 0 1px 3px rgb(28 25 23 / .08);
+  --shadow-lg: 0 2px 4px rgb(28 25 23 / .04), 0 24px 60px -28px rgb(28 25 23 / .3);
+  --tok-k: #7c3aed; --tok-s: #15803d; --tok-n: #c2410c;
+  --yellow: #ca8a04; --yellow-soft: #fefbe8; --yellow-border: #fbe9a6;
+}
+
+/* Dark mode: same warm palette as the VS Code panel. app.js sets data-theme from VS Code's theme
+   (or the system setting until VS Code answers). */
+:root[data-theme="dark"] {
+    --bg: #1a1714;
+    --dots: #2a251f;
+    --surface: #221e1a;
+    --surface-2: #2b2621;
+    --border: #36302a;
+    --border-strong: #4a423a;
+    --fg: #f3ede6;
+    --muted: #b3a89b;
+    --faint: #7d7368;
+    --accent: #fb7a2e;
+    --accent-hover: #ff8d47;
+    --accent-soft: #3a2417;
+    --accent-border: #6b3a1c;
+    --good: #4ade80; --good-soft: #14281b; --good-border: #24553a;
+    --bad: #fb7a5a; --bad-soft: #321a14; --bad-border: #6b2e1f;
+    --blue: #7cb0ff; --blue-soft: #16223a; --blue-border: #2a4270;
+    --purple: #b9a2ff; --purple-soft: #241d3a; --purple-border: #43357a;
+    --amber: #fbbf24; --amber-fg: #fdba74; --amber-soft: #2e2512; --amber-border: #5c4718;
+    --yellow: #fbbf24; --yellow-soft: #2e2512; --yellow-border: #5c4718;
+    --vscode: #4fb0ff;
+    --code-bg: #1d1a17;
+    --code-head: #27221d;
+    --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px -12px rgb(0 0 0 / .5);
+    --shadow-lg: 0 2px 4px rgb(0 0 0 / .3), 0 24px 60px -28px rgb(0 0 0 / .6);
+    --tab-shadow: 0 1px 3px rgb(0 0 0 / .4);
+    --tok-k: #c4a5ff; --tok-s: #86efac; --tok-n: #fdba74;
+    color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -60,7 +96,7 @@ kbd { font: 12px var(--mono); border: 1px solid var(--border-strong); border-bot
 .tabs { display: flex; gap: 4px; margin: 0 auto; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; }
 .tabs a { color: var(--muted); text-decoration: none; font-weight: 550; padding: 7px 16px; border-radius: 10px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .tabs a:hover { color: var(--fg); }
-.tabs a.on { color: var(--fg); background: var(--surface); box-shadow: 0 1px 3px rgb(28 25 23 / .08), inset 0 0 0 1px var(--border); font-weight: 650; }
+.tabs a.on { color: var(--fg); background: var(--surface); box-shadow: var(--tab-shadow), inset 0 0 0 1px var(--border); font-weight: 650; }
 .badge { background: var(--accent); color: #fff; border-radius: 999px; font-size: 11px; font-weight: 700; min-width: 19px; text-align: center; padding: 0 6px; line-height: 19px; }
 
 .right { display: flex; align-items: center; gap: 14px; }
@@ -122,9 +158,9 @@ code.inline { font: .88em var(--mono); color: var(--blue); background: var(--sur
 .codebox.wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .codebox textarea { display: block; width: 100%; min-height: 190px; border: 0; outline: 0; resize: vertical; padding: 12px 16px; background: transparent; font: inherit; color: var(--fg); white-space: pre; overflow: auto; tab-size: 2; }
 .codebox.editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.tok-k { color: #7c3aed; }
-.tok-s { color: #15803d; }
-.tok-n { color: #c2410c; }
+.tok-k { color: var(--tok-k); }
+.tok-s { color: var(--tok-s); }
+.tok-n { color: var(--tok-n); }
 .tok-c { color: var(--faint); font-style: italic; }
 .tok-f { color: var(--blue); }
 
@@ -136,7 +172,7 @@ code.inline { font: .88em var(--mono); color: var(--blue); background: var(--sur
 .panel-body { padding: 20px 22px 22px; }
 .icon-box { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; border: 1px solid; flex: none; }
 .icon-box.orange { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
-.icon-box.yellow { color: #ca8a04; background: #fefbe8; border-color: #fbe9a6; }
+.icon-box.yellow { color: var(--yellow); background: var(--yellow-soft); border-color: var(--yellow-border); }
 .icon-box.purple { color: var(--purple); background: var(--purple-soft); border-color: var(--purple-border); }
 .icon-box.green { color: var(--good); background: var(--good-soft); border-color: var(--good-border); }
 .task { font-size: 16px; }
@@ -236,7 +272,7 @@ textarea.notes::placeholder { color: var(--faint); }
 .progress { height: 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; margin-bottom: 22px; }
 .progress .bar { height: 100%; background: var(--accent); transition: width .3s ease; }
 
-.flash { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; box-shadow: 0 2px 4px rgb(28 25 23 / .04), 0 24px 60px -28px rgb(28 25 23 / .3); animation: rise .25s ease; overflow: hidden; }
+.flash { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; box-shadow: var(--shadow-lg); animation: rise .25s ease; overflow: hidden; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 .flash-body { padding: 26px 30px 28px; }
 .flash .q { font-size: 22px; font-weight: 650; margin: 14px 0 22px; line-height: 1.4; letter-spacing: -0.01em; }
@@ -325,7 +361,7 @@ textarea.notes::placeholder { color: var(--faint); }
 .skills-intro { text-align: center; margin: 8px 0 22px; }
 .skills-intro h1 { font-size: 34px; letter-spacing: -.03em; margin: 0; }
 .skills-intro p { color: var(--muted); margin: 6px 0 0; }
-.skills-card { max-width: 640px; margin: 0 auto; padding: 28px 30px 22px; border-radius: 24px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 2px 4px rgb(28 25 23 / .04), 0 24px 50px -24px rgb(28 25 23 / .28); }
+.skills-card { max-width: 640px; margin: 0 auto; padding: 28px 30px 22px; border-radius: 24px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); }
 .skills-head { display: flex; align-items: center; gap: 12px; }
 .skills-brand { font-weight: 800; font-size: 17px; letter-spacing: -.01em; }
 .skills-sub { color: var(--muted); font-size: 13px; }
