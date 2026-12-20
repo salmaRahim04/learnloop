@@ -3,7 +3,7 @@ import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { AnswerCheck, AnswerCheckSchema, ExplanationGrade, ExplanationGradeSchema, LessonResponse, LessonResponseSchema, parseLessonFromText, withDocs } from "./schema";
-import { fitCode, sendFitting } from "./fit";
+import { fitSize, Piece, sendFitting, Shrink } from "./fit";
 import { buildCheckPrompt, buildExplainPrompt, CHECK_SYSTEM_PROMPT, EXPLAIN_SYSTEM_PROMPT, JSON_SHAPE_INSTRUCTIONS, SYSTEM_PROMPT } from "./prompts";
 
 export const API_KEY_SECRET = "learnloop.anthropicApiKey";
@@ -13,8 +13,8 @@ const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-opus-5", "claude-son
 export interface Generated {
   lesson: LessonResponse;
   providerLabel: string;
-  /** How many characters of the code were really sent: less than given when the model's limit is small. */
-  sentChars: number;
+  /** The code that was really sent: less than given when the model's limit is small. */
+  sent: Piece;
 }
 
 type Provider = { kind: "anthropic"; apiKey: string; model: string } | { kind: "copilot" };
@@ -34,26 +34,27 @@ async function resolveProvider(secrets: vscode.SecretStorage): Promise<Provider>
 
 export async function generateLesson(
   secrets: vscode.SecretStorage,
-  code: string,
+  shrink: Shrink,
+  maxChars: number,
   buildPrompt: (code: string) => string,
   token: vscode.CancellationToken,
 ): Promise<Generated> {
   const provider = await resolveProvider(secrets);
   if (provider.kind === "anthropic") {
-    const { result, sent } = await sendFitting(code, (c) => viaAnthropic(provider.apiKey, provider.model, buildPrompt(c), token));
-    return { lesson: result, providerLabel: provider.model, sentChars: sent.length };
+    const { result, sent } = await sendFitting(shrink, maxChars, (c) => viaAnthropic(provider.apiKey, provider.model, buildPrompt(c), token));
+    return { lesson: result, providerLabel: provider.model, sent };
   }
 
   // Copilot models have very different input limits, so measure the prompt with the model itself.
   const model = await copilotModel();
   const limit = model.maxInputTokens - COPILOT_RESERVE;
   const overhead = `${SYSTEM_PROMPT}\n${JSON.stringify(toolSchema(LessonResponseSchema))}\n`;
-  const fitted =
+  const size =
     limit > 0
-      ? await fitCode(code, limit, async (c) => model.countTokens(overhead + buildPrompt(c), token))
-      : code;
-  const { result, sent } = await sendFitting(fitted, (c) => viaCopilot(model, buildPrompt(c), token));
-  return { ...result, sentChars: sent.length };
+      ? await fitSize(shrink, maxChars, limit, async (c) => model.countTokens(overhead + buildPrompt(c), token))
+      : maxChars;
+  const { result, sent } = await sendFitting(shrink, size, (c) => viaCopilot(model, buildPrompt(c), token));
+  return { ...result, sent };
 }
 
 /** Room for message framing and the instructions of a second try. */
@@ -224,7 +225,7 @@ async function viaCopilot(
   model: vscode.LanguageModelChat,
   userPrompt: string,
   token: vscode.CancellationToken,
-): Promise<Omit<Generated, "sentChars">> {
+): Promise<Omit<Generated, "sent">> {
   const providerLabel = `Copilot · ${model.name}`;
 
   // The lesson comes back as a tool call: VS Code hands us already-parsed JSON,

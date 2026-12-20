@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- **Better lessons from big changes:** when a change has too many files to send whole, LearnLoop picks the most instructive ones on your machine (real code before docs, config and generated files) instead of cutting at the first files. In long files it keeps the most interesting functions.
+- The lesson says which files it used. Run **Learn from my latest changes** again and it moves on to files that haven't given a lesson yet.
+
 ## 0.3.2
 
 - Fixed "Message exceeds token limit" on large changes: LearnLoop now fits the code to the AI model's own limit, retries with less code if needed, and tells you how much was sent.

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { ChangedFile, splitDiff } from "./pick";
 
 const run = promisify(execFile);
 
@@ -12,7 +13,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
 
 export interface CapturedChanges {
   label: string;
-  text: string;
+  files: ChangedFile[];
 }
 
 // Files the model learns nothing from, and files that may hold secrets (never sent).
@@ -27,6 +28,8 @@ const EXCLUDE = [
   ":(exclude,glob)**/id_rsa*",
   ":(exclude,glob)**/.npmrc",
 ];
+// Same output whatever the user's git config says.
+const PLAIN_DIFF = ["--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
 const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|zip|gz|woff2?|ttf|mp4|mp3|exe|dll|so|dylib)$/i;
 
 /**
@@ -48,30 +51,31 @@ export async function captureChanges(cwd: string): Promise<CapturedChanges | nul
   }
 
   const exclude = EXCLUDE;
-  const tracked = hasHead ? await git(cwd, ["diff", "HEAD", "--", ".", ...exclude]) : "";
+  const tracked = hasHead ? splitDiff(await git(cwd, ["-c", "core.quotepath=false", "diff", "HEAD", ...PLAIN_DIFF, "--", ".", ...exclude])) : [];
 
   const untrackedList = (await git(cwd, ["ls-files", "--others", "--exclude-standard"]))
     .split("\n")
     .filter((f) => f && !SKIP.test(f) && !BINARY.test(f));
-  const untracked: string[] = [];
-  for (const file of untrackedList.slice(0, 30)) {
+  const untracked: ChangedFile[] = [];
+  for (const file of untrackedList.slice(0, 300)) {
     try {
+      if ((await fs.stat(path.join(cwd, file))).size > 300_000) continue; // data or generated, not code to learn from
       const content = await fs.readFile(path.join(cwd, file), "utf8");
-      untracked.push(`--- new file: ${file}\n${content}`);
+      if (content.trim() && !content.includes("\0")) untracked.push({ path: file, text: `--- new file: ${file}\n${content}` });
     } catch {
       // unreadable file: skip it
     }
   }
 
-  const working = [tracked.trim(), ...untracked].filter(Boolean).join("\n\n");
-  if (working) {
-    return { label: "your uncommitted changes", text: working };
+  const working = [...tracked, ...untracked];
+  if (working.length) {
+    return { label: "your uncommitted changes", files: working };
   }
 
   if (hasHead) {
-    const last = await git(cwd, ["show", "HEAD", "--format=commit %h: %s", "--", ".", ...exclude]);
-    if (last.trim()) {
-      return { label: "your last commit", text: last };
+    const last = splitDiff(await git(cwd, ["-c", "core.quotepath=false", "show", "HEAD", "--format=", ...PLAIN_DIFF, "--", ".", ...exclude]));
+    if (last.length) {
+      return { label: "your last commit", files: last };
     }
   }
   return null;

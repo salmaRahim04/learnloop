@@ -72,7 +72,7 @@ Open it with **LearnLoop: Open notes app**, the **📒 Notes & exercises** butto
 | `learnloop.provider` | `auto` | `auto` uses your Claude key if one is set, otherwise Copilot. Or force `copilot` / `anthropic` |
 | `learnloop.anthropicModel` | `claude-haiku-5-5` | Claude model for lessons |
 | `learnloop.level` | `junior` | `beginner`, `junior` or `intermediate`: how deep the explanations go |
-| `learnloop.maxDiffChars` | `60000` | Largest change sent to the AI. Bigger changes are cut (more if the AI model has a smaller limit), and LearnLoop tells you |
+| `learnloop.maxDiffChars` | `60000` | Largest change sent to the AI. For bigger changes (or an AI model with a smaller limit), LearnLoop picks the most instructive files and tells you which ones |
 | `learnloop.dailyReminder` | `true` | A reminder once a day when concepts are due |
 | `learnloop.suggestLessons` | `true` | Offer a lesson after a big change (at most once every 20 minutes) |
 | `learnloop.suggestMinLines` | `30` | How many new lines a change needs before LearnLoop offers a lesson |
@@ -80,6 +80,7 @@ Open it with **LearnLoop: Open notes app**, the **📒 Notes & exercises** butto
 
 ## Known limits
 
+- A change with many files doesn't fit in one lesson. LearnLoop starts with the most instructive files; run it again for the others. The AI also sees the names of some files that were left out.
 - With several VS Code windows open, the first one serves the web page.
 - **Open in editor** opens the exercise in VS Code, but your browser stays in front: switch to VS Code to see it.
 

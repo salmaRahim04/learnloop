@@ -33,7 +33,7 @@ export function buildUserPrompt(opts: {
     `Developer level: ${opts.level}`,
     `Concepts already known (do not teach these again): ${known}`,
     `Source of the code: ${opts.source}`,
-    opts.truncated ? "Note: the code below was cut because it was too long; focus on what is shown." : "",
+    opts.truncated ? "Note: the change was too big to show whole, so only its most useful parts are below (… marks a gap). Teach from what is shown." : "",
     "",
     "<code>",
     opts.code,

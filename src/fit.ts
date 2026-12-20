@@ -3,6 +3,15 @@
 const MIN_CODE = 400;
 const MAX_RETRIES = 5;
 
+/** What is sent to the model, and the files it comes from. */
+export interface Piece {
+  text: string;
+  files: string[];
+}
+
+/** Gives the best piece of the code in at most `max` characters. */
+export type Shrink = (max: number) => Piece;
+
 /** Cuts to at most `max` characters, at the end of a line when there is one nearby. */
 export function cutCode(code: string, max: number): string {
   if (code.length <= max) return code;
@@ -16,29 +25,31 @@ export function isTokenLimitError(error: unknown): boolean {
   return /token limit|context (length|window)|too many tokens|prompt is too long|max_prompt_tokens|model_max_prompt/i.test(message);
 }
 
-/** Shortens `code` until the whole prompt, as counted by the model, is at most `limit` tokens. */
-export async function fitCode(code: string, limit: number, countPrompt: (code: string) => Promise<number>): Promise<string> {
-  let current = code;
+/** The largest size, from `max` down, whose whole prompt is at most `limit` tokens as counted by the model. */
+export async function fitSize(shrink: Shrink, max: number, limit: number, countPrompt: (code: string) => Promise<number>): Promise<number> {
+  let size = max;
   for (let i = 0; i < 8; i++) {
-    const tokens = await countPrompt(current);
-    if (tokens <= limit || current.length <= MIN_CODE) return current;
-    current = cutCode(current, Math.max(MIN_CODE, current.length * Math.min(0.9, (limit / tokens) * 0.95)));
+    const { text } = shrink(size);
+    const tokens = await countPrompt(text);
+    if (tokens <= limit || size <= MIN_CODE) return size;
+    size = Math.max(MIN_CODE, Math.min(size, text.length) * Math.min(0.9, (limit / tokens) * 0.95));
   }
-  return current;
+  return size;
 }
 
 /** Runs `send`; if the model still says the prompt is too long, retries with half the code. */
-export async function sendFitting<T>(code: string, send: (code: string) => Promise<T>): Promise<{ result: T; sent: string }> {
-  let current = code;
+export async function sendFitting<T>(shrink: Shrink, max: number, send: (code: string) => Promise<T>): Promise<{ result: T; sent: Piece }> {
+  let size = max;
   for (let retry = 0; ; retry++) {
+    const piece = shrink(size);
     try {
-      return { result: await send(current), sent: current };
+      return { result: await send(piece.text), sent: piece };
     } catch (error) {
       if (!isTokenLimitError(error)) throw error;
-      if (retry >= MAX_RETRIES || current.length <= MIN_CODE) {
+      if (retry >= MAX_RETRIES || size <= MIN_CODE) {
         throw new Error("This change is too big for the AI model. Select a smaller piece of code and use “Learn from selected code”.");
       }
-      current = cutCode(current, Math.max(MIN_CODE, current.length / 2));
+      size = Math.max(MIN_CODE, Math.min(size, piece.text.length) / 2);
     }
   }
 }

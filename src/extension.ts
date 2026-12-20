@@ -1,7 +1,8 @@
 import * as os from "os";
 import * as vscode from "vscode";
 import { captureChanges } from "./git";
-import { cutCode } from "./fit";
+import { cutCode, Shrink } from "./fit";
+import { ChangedFile, fingerprint, pickChanges } from "./pick";
 import { API_KEY_SECRET, checkAnswer, generateLesson, gradeExplanation } from "./llm";
 import { buildUserPrompt, Level } from "./prompts";
 import { normalizeLesson } from "./schema";
@@ -58,47 +59,66 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(log, notes);
   void notes.start();
 
-  const learn = async (source: string, code: string, fileHint?: string) => {
+  /** Files that already gave a lesson, so the next one on the same change moves on to others. */
+  const TAUGHT_KEY = "learnloop.taughtFiles";
+
+  const learn = async (source: string, code: string | ChangedFile[], fileHint?: string) => {
     const config = vscode.workspace.getConfiguration("learnloop");
     const maxChars = config.get<number>("maxDiffChars", 60000);
-    const input = cutCode(code, maxChars);
+    const taught = new Set(context.workspaceState.get<string[]>(TAUGHT_KEY, []));
+    const shrink: Shrink =
+      typeof code === "string" ? (max) => ({ text: cutCode(code, max), files: [] }) : (max) => pickChanges(code, max, taught);
+    const total = typeof code === "string" ? code.length : pickChanges(code, Infinity).text.length;
     const panel = LearnPanel.show(context, store);
     panel.setState({ mode: "loading", message: `Reading ${source} and preparing a lesson…` });
 
     try {
-      const { lesson, providerLabel, sentChars } = await vscode.window.withProgress(
+      const { lesson, providerLabel, sent } = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: "LearnLoop is writing your lesson…", cancellable: true },
         (_progress, token) =>
           generateLesson(
             context.secrets,
-            input,
-            (sent) =>
+            shrink,
+            maxChars,
+            (part) =>
               buildUserPrompt({
                 source: fileHint ? `${source} (${fileHint})` : source,
-                code: sent,
+                code: part,
                 level: config.get<Level>("level", "junior"),
                 knownConcepts: store.knownNames(),
-                truncated: sent.length < code.length,
+                truncated: part.length < total,
               }),
             token,
           ),
       );
 
       const { concepts } = normalizeLesson(lesson);
+      const partial = sent.text.length < total;
+      const markTaught = async (done: (f: ChangedFile) => boolean) => {
+        if (typeof code === "string") return;
+        const next = new Set([...taught, ...code.filter(done).map(fingerprint)]);
+        await context.workspaceState.update(TAUGHT_KEY, [...next].slice(-500));
+      };
       if (concepts.length === 0) {
+        await markTaught((f) => sent.files.includes(f.path));
         panel.setState({
           mode: "error",
           title: "Nothing new here",
-          message: "This code is either simple, or it only uses concepts you already know. 🎉",
+          message:
+            "This code is either simple, or it only uses concepts you already know. 🎉" +
+            (partial && typeof code !== "string" ? " The change is big, so try again to look at its other files." : ""),
         });
         return;
       }
       const { added, merged } = await store.addMany(concepts, source);
+      await markTaught((f) =>
+        concepts.some((c) => c.file && (f.path === c.file || f.path.endsWith(`/${c.file}`) || c.file.endsWith(`/${f.path}`))),
+      );
       const notes = [
         merged.length
           ? `${merged.map((c) => `“${c.name}”`).join(" and ")} ${merged.length > 1 ? "were" : "was"} already in your deck: this lesson strengthened the same card (new questions, your newest code example) instead of making a second one. It comes back in tomorrow's review.`
           : "",
-        sentChars < code.length ? `Only the first ${sentChars.toLocaleString()} of ${code.length.toLocaleString()} characters of ${source} were sent, because the change was large.` : "",
+        partial ? partialNote(code, sent.files, source) : "",
       ].filter(Boolean);
       panel.setState({
         mode: "lesson",
@@ -121,7 +141,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       watcher.markLearned(folder);
-      await learn(changes.label, changes.text);
+      await learn(changes.label, changes.files);
     } catch (error) {
       void vscode.window.showErrorMessage(`LearnLoop: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -382,3 +402,11 @@ function shuffle<T>(items: T[]): T[] {
 }
 
 export function deactivate(): void {}
+
+/** Tells the developer which part of a big change the lesson comes from. */
+function partialNote(code: string | ChangedFile[], used: string[], source: string): string {
+  if (typeof code === "string") return "The selection was large, so only its beginning was used.";
+  const names = used.slice(0, 3).map((f) => `\`${f}\``).join(", ");
+  const more = used.length > 3 ? ` and ${used.length - 3} more` : "";
+  return `There are ${code.length} changed ${code.length > 1 ? "files" : "file"} in ${source}, so this lesson uses the most instructive parts: ${names}${more}. Run “Learn from my latest changes” again for a lesson on the rest.`;
+}

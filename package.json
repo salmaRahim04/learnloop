@@ -21,7 +21,7 @@
     "exercises",
     "junior developer"
   ],
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "learnloop",
   "license": "MIT",
   "repository": {
@@ -147,7 +147,7 @@
         "learnloop.maxDiffChars": {
           "type": "number",
           "default": 60000,
-          "description": "Largest diff sent to the model. Bigger diffs are cut, and LearnLoop tells you when that happens."
+          "description": "Largest diff sent to the model. For bigger changes, LearnLoop picks the most instructive files and tells you which ones."
         },
         "learnloop.dailyReminder": {
           "type": "boolean",
