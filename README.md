@@ -72,7 +72,7 @@ Open it with **LearnLoop: Open notes app**, the **📒 Notes & exercises** butto
 | `learnloop.provider` | `auto` | `auto` uses your Claude key if one is set, otherwise Copilot. Or force `copilot` / `anthropic` |
 | `learnloop.anthropicModel` | `claude-haiku-5-5` | Claude model for lessons |
 | `learnloop.level` | `junior` | `beginner`, `junior` or `intermediate`: how deep the explanations go |
-| `learnloop.maxDiffChars` | `60000` | Largest change sent to the AI. Bigger changes are cut, and LearnLoop tells you |
+| `learnloop.maxDiffChars` | `60000` | Largest change sent to the AI. Bigger changes are cut (more if the AI model has a smaller limit), and LearnLoop tells you |
 | `learnloop.dailyReminder` | `true` | A reminder once a day when concepts are due |
 | `learnloop.suggestLessons` | `true` | Offer a lesson after a big change (at most once every 20 minutes) |
 | `learnloop.suggestMinLines` | `30` | How many new lines a change needs before LearnLoop offers a lesson |

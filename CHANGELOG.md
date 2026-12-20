@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Fixed "Message exceeds token limit" on large changes: LearnLoop now fits the code to the AI model's own limit, retries with less code if needed, and tells you how much was sent.
+
 ## 0.3.1
 
 - The companion web page now has a dark mode and follows your VS Code theme, so it matches the LearnLoop panel.

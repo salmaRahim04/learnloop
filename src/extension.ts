@@ -1,6 +1,7 @@
 import * as os from "os";
 import * as vscode from "vscode";
 import { captureChanges } from "./git";
+import { cutCode } from "./fit";
 import { API_KEY_SECRET, checkAnswer, generateLesson, gradeExplanation } from "./llm";
 import { buildUserPrompt, Level } from "./prompts";
 import { normalizeLesson } from "./schema";
@@ -60,24 +61,25 @@ export function activate(context: vscode.ExtensionContext): void {
   const learn = async (source: string, code: string, fileHint?: string) => {
     const config = vscode.workspace.getConfiguration("learnloop");
     const maxChars = config.get<number>("maxDiffChars", 60000);
-    const truncated = code.length > maxChars;
-    const input = truncated ? code.slice(0, maxChars) : code;
+    const input = cutCode(code, maxChars);
     const panel = LearnPanel.show(context, store);
     panel.setState({ mode: "loading", message: `Reading ${source} and preparing a lesson…` });
 
     try {
-      const { lesson, providerLabel } = await vscode.window.withProgress(
+      const { lesson, providerLabel, sentChars } = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: "LearnLoop is writing your lesson…", cancellable: true },
         (_progress, token) =>
           generateLesson(
             context.secrets,
-            buildUserPrompt({
-              source: fileHint ? `${source} (${fileHint})` : source,
-              code: input,
-              level: config.get<Level>("level", "junior"),
-              knownConcepts: store.knownNames(),
-              truncated,
-            }),
+            input,
+            (sent) =>
+              buildUserPrompt({
+                source: fileHint ? `${source} (${fileHint})` : source,
+                code: sent,
+                level: config.get<Level>("level", "junior"),
+                knownConcepts: store.knownNames(),
+                truncated: sent.length < code.length,
+              }),
             token,
           ),
       );
@@ -96,7 +98,7 @@ export function activate(context: vscode.ExtensionContext): void {
         merged.length
           ? `${merged.map((c) => `“${c.name}”`).join(" and ")} ${merged.length > 1 ? "were" : "was"} already in your deck: this lesson strengthened the same card (new questions, your newest code example) instead of making a second one. It comes back in tomorrow's review.`
           : "",
-        truncated ? `Only the first ${maxChars.toLocaleString()} characters of ${source} were sent, because the change was large.` : "",
+        sentChars < code.length ? `Only the first ${sentChars.toLocaleString()} of ${code.length.toLocaleString()} characters of ${source} were sent, because the change was large.` : "",
       ].filter(Boolean);
       panel.setState({
         mode: "lesson",
