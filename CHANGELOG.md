@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Same as 0.4.0, released under a new version number for Open VSX.
+
 ## 0.4.0
 
 - **Your level, on the dashboard:** choose Beginner, Junior, Intermediate or the new **Advanced**. Each level tells the AI which concepts are too basic for you, so an experienced developer isn't taught `map()` or `async/await`. At Advanced, a change with nothing new gives no lesson instead of a basic one.
