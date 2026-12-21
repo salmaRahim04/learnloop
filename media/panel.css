@@ -392,3 +392,14 @@ body.vscode-dark .tk-f { color: #7cb0ff; }
 .docs a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg); font-size: 13px; font-weight: 600; text-decoration: none; }
 .docs a:hover { border-color: var(--accent); color: var(--accent); }
 .docs a .ic { color: var(--faint); }
+
+/* Card actions and level picker */
+.card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+button.ghost.danger:hover { color: var(--bad); border-color: var(--bad-border); background: var(--bad-soft); }
+.level { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.level-select {
+  font: inherit; font-size: 12.5px; font-weight: 600; color: var(--fg); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 999px; padding: 4px 10px; cursor: pointer; max-width: 230px;
+}
+.level-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 520px) { .level > span { display: none; } }

@@ -84,7 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
               buildUserPrompt({
                 source: fileHint ? `${source} (${fileHint})` : source,
                 code: part,
-                level: config.get<Level>("level", "junior"),
+                level: currentLevel(),
                 knownConcepts: store.knownNames(),
                 truncated: part.length < total,
               }),
@@ -92,7 +92,8 @@ export function activate(context: vscode.ExtensionContext): void {
           ),
       );
 
-      const { concepts } = normalizeLesson(lesson);
+      // The AI can still pick a concept the developer marked as known: drop it.
+      const concepts = normalizeLesson(lesson).concepts.filter((c) => !store.isMarkedKnown(c.name));
       const partial = sent.text.length < total;
       const markTaught = async (done: (f: ChangedFile) => boolean) => {
         if (typeof code === "string") return;
@@ -274,6 +275,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("learnloop.openDashboard", (notice?: string) => {
       LearnPanel.show(context, store).setState({
         mode: "home",
+        level: currentLevel(),
         stats: store.stats(),
         recent: store.recent(),
         notice: typeof notice === "string" ? notice : undefined,
@@ -409,4 +411,8 @@ function partialNote(code: string | ChangedFile[], used: string[], source: strin
   const names = used.slice(0, 3).map((f) => `\`${f}\``).join(", ");
   const more = used.length > 3 ? ` and ${used.length - 3} more` : "";
   return `There are ${code.length} changed ${code.length > 1 ? "files" : "file"} in ${source}, so this lesson uses the most instructive parts: ${names}${more}. Run “Learn from my latest changes” again for a lesson on the rest.`;
+}
+
+function currentLevel(): Level {
+  return vscode.workspace.getConfiguration("learnloop").get<Level>("level", "junior");
 }

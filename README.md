@@ -12,6 +12,7 @@ LearnLoop reads what your AI assistant just changed in your project and turns it
 - **Lessons offered at the right moment.** When a big change lands (an AI edit, an agent writing files, a large paste), LearnLoop offers to turn it into a 2-minute lesson. Nothing is sent unless you click **Learn from it**.
 - **Links to the official docs** (MDN, React, Python…) to go deeper on each concept.
 - **No duplicates.** Learn the same concept twice and the existing card gets stronger, instead of a second card appearing.
+- **Lessons at your level.** Pick Beginner, Junior, Intermediate or Advanced on the dashboard: concepts too basic for you are skipped. Press **I already know this** on any card and that concept is never taught again, or **Delete card** to remove a wrong lesson.
 - **A daily review.** Concepts come back on a spaced-repetition schedule: the ones you miss come back tomorrow, the ones you know come back later and later.
 - **A companion web page** at `http://127.0.0.1:4747` with your memory cards, every concept, your exercises, your notes, and a **Skills map** to share.
 - **Export to Anki** if you already review there.
@@ -71,7 +72,7 @@ Open it with **LearnLoop: Open notes app**, the **📒 Notes & exercises** butto
 |---|---|---|
 | `learnloop.provider` | `auto` | `auto` uses your Claude key if one is set, otherwise Copilot. Or force `copilot` / `anthropic` |
 | `learnloop.anthropicModel` | `claude-haiku-5-5` | Claude model for lessons |
-| `learnloop.level` | `junior` | `beginner`, `junior` or `intermediate`: how deep the explanations go |
+| `learnloop.level` | `junior` | Your level: `beginner`, `junior`, `intermediate` or `advanced`. Concepts too basic for it are skipped. Also on the dashboard |
 | `learnloop.maxDiffChars` | `60000` | Largest change sent to the AI. For bigger changes (or an AI model with a smaller limit), LearnLoop picks the most instructive files and tells you which ones |
 | `learnloop.dailyReminder` | `true` | A reminder once a day when concepts are due |
 | `learnloop.suggestLessons` | `true` | Offer a lesson after a big change (at most once every 20 minutes) |

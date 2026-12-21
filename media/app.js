@@ -50,6 +50,7 @@
     calendar: ["rect:3,4,18,18,2", "path:M16 2v4", "path:M8 2v4", "path:M3 10h18"],
     check: ["path:M20 6 9 17l-5-5"],
     x: ["path:M18 6 6 18", "path:m6 6 12 12"],
+    trash: ["path:M3 6h18", "path:M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "path:M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"],
     chevron: ["path:m9 18 6-6-6-6"],
     copy: ["rect:8,8,14,14,2", "path:M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
     reset: ["path:M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "path:M3 3v5h5"],
@@ -530,6 +531,42 @@
 
   const difficultyTag = (d) => h("span", { class: `tag ${d === "advanced" ? "purple" : d === "intermediate" ? "todo" : "blue"}` }, cap(d));
 
+  /** "I already know this" and "Delete card", each confirmed by a second click. */
+  function forgetButtons(c) {
+    const make = (known) => {
+      const label = known ? [icon("check", "sm"), "I already know this"] : [icon("trash", "sm"), "Delete card"];
+      const btn = h("button", { class: `btn small ghost${known ? "" : " danger"}`, title: known ? "Remove this card, and never teach this concept again" : "Remove this card, for example if the lesson is wrong" }, ...label);
+      let armed = false;
+      let timer;
+      btn.addEventListener("click", async () => {
+        if (!armed) {
+          armed = true;
+          btn.classList.add("armed");
+          fill(btn, known ? "Click again: remove as known" : "Click again to delete");
+          timer = setTimeout(() => {
+            armed = false;
+            btn.classList.remove("armed");
+            fill(btn, ...label);
+          }, 4000);
+          return;
+        }
+        clearTimeout(timer);
+        btn.disabled = true;
+        try {
+          await api(`/api/concepts/${encodeURIComponent(c.id)}/forget`, { known });
+          concepts = concepts.filter((x) => x.id !== c.id);
+          selectedId = concepts[0]?.id ?? null;
+          await load();
+        } catch (error) {
+          btn.disabled = false;
+          fill(btn, `Failed: ${error.message}`);
+        }
+      });
+      return btn;
+    };
+    return h("div", { class: "forget" }, make(true), make(false));
+  }
+
   function renderDetail() {
     const c = concepts.find((x) => x.id === selectedId);
     if (!c) {
@@ -566,7 +603,7 @@
         h("span", { class: "sep" }, "•"),
         h("span", { class: "date" }, icon("calendar", "sm"), "learned ", h("strong", {}, fmtDate(c.createdAt))),
       ),
-      h("div", { class: "title-row" }, h("h1", {}, c.name), openBtn),
+      h("div", { class: "title-row" }, h("h1", {}, c.name), h("div", { class: "title-actions" }, openBtn, forgetButtons(c))),
       openNote,
       h("p", { class: "lead" }, inline(c.summary)),
       exercisePanel(c),

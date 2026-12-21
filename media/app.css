@@ -397,3 +397,11 @@ textarea.notes::placeholder { color: var(--faint); }
   .bar-row { grid-template-columns: 90px 1fr 28px; }
   .skills-hero .big { font-size: 56px; }
 }
+
+/* Card actions */
+.title-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
+.forget { display: flex; gap: 6px; }
+.btn.ghost { background: transparent; border-color: var(--border); color: var(--muted); }
+.btn.ghost:hover { color: var(--fg); border-color: var(--border-strong); }
+.btn.danger:hover, .btn.armed { color: var(--bad); border-color: var(--bad-border); background: var(--bad-soft); }
+@media (max-width: 720px) { .title-actions { align-items: flex-start; } }

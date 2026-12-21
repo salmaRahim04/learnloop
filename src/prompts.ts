@@ -1,4 +1,14 @@
-export type Level = "beginner" | "junior" | "intermediate";
+export type Level = "beginner" | "junior" | "intermediate" | "advanced";
+
+/** What each level means for the lesson: depth, and which concepts are too basic to teach. */
+const LEVEL_GUIDE: Record<Level, string> = {
+  beginner: "New to programming. Basic concepts are welcome. Explain every term, use simple words and small steps.",
+  junior: "Knows the basics of the language (variables, loops, functions, arrays, simple classes). Skip those; teach practical patterns, APIs and good practices.",
+  intermediate:
+    "Comfortable in the language and its common libraries. Skip basic and common concepts (array methods, simple async/await, basic components, basic SQL). Teach design patterns, tricky behavior, performance, and why one approach beats another.",
+  advanced:
+    "Experienced developer. Only teach concepts that would teach a senior developer something: subtle edge cases, concurrency, architecture and design trade-offs, performance, security, advanced type-system or framework internals. If the code has nothing at that level, return an empty \"concepts\" array rather than a basic lesson.",
+};
 
 export const SYSTEM_PROMPT = `You are a patient senior engineer mentoring a junior developer.
 An AI assistant just wrote some code in their project. Your job is to help them learn from it, not to review it.
@@ -19,7 +29,7 @@ For each concept:
 - docs: 1 or 2 links to official documentation for the concept (MDN, react.dev, docs.python.org, nodejs.org, the language's or library's own docs site). Only use URLs you are confident exist; prefer a stable page over a deep anchor. title is the page's name, e.g. "MDN: setTimeout()".
 - exercise: a small hands-on task that makes the developer write the concept themselves in a fresh context (not a copy of their code). starterCode is a short skeleton, hint is one nudge, solution is complete working code.
 
-Write for the requested level. Be concrete and friendly. Never invent code that is not in the input when quoting it.`;
+Write for the requested level, and only pick concepts that are worth teaching at that level. Be concrete and friendly. Never invent code that is not in the input when quoting it.`;
 
 export function buildUserPrompt(opts: {
   source: string;
@@ -30,7 +40,7 @@ export function buildUserPrompt(opts: {
 }): string {
   const known = opts.knownConcepts.length ? opts.knownConcepts.join(", ") : "(none yet)";
   return [
-    `Developer level: ${opts.level}`,
+    `Developer level: ${opts.level}. ${LEVEL_GUIDE[opts.level] ?? LEVEL_GUIDE.junior}`,
     `Concepts already known (do not teach these again): ${known}`,
     `Source of the code: ${opts.source}`,
     opts.truncated ? "Note: the change was too big to show whole, so only its most useful parts are below (… marks a gap). Teach from what is shown." : "",

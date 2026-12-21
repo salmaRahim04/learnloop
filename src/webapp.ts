@@ -145,6 +145,16 @@ export class NotesServer implements vscode.Disposable {
       return;
     }
 
+    const forget = url.pathname.match(/^\/api\/concepts\/([^/]+)\/forget$/);
+    if (forget) {
+      const body = await readJson(req);
+      const id = decodeURIComponent(forget[1]);
+      const done = body?.known === true ? Boolean(await this.store.markKnown(id)) : await this.store.remove(id);
+      if (!done) return send(res, 404, { error: "No such concept" });
+      send(res, 200, { ok: true, stats: this.store.stats() });
+      return;
+    }
+
     const checkRoute = url.pathname.match(/^\/api\/concepts\/([^/]+)\/check$/);
     if (checkRoute) {
       const body = await readJson(req);

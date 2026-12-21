@@ -36,6 +36,7 @@
     logo: ["path:m15 10 5 5-5 5", "path:M4 4v7a4 4 0 0 0 4 4h12"],
     check: ["path:M20 6 9 17l-5-5"],
     x: ["path:M18 6 6 18", "path:m6 6 12 12"],
+    trash: ["path:M3 6h18", "path:M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "path:M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"],
     arrow: ["path:M5 12h14", "path:m12 5 7 7-7 7"],
     bulb: ["path:M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5", "path:M9 18h6", "path:M10 22h4"],
     terminal: ["rect:3,3,18,18,2", "path:m7 11 2-2-2-2", "path:M11 13h4"],
@@ -283,6 +284,39 @@
 
   // ───────────────────────── views ─────────────────────────
 
+  /** "I already know this" and "Delete card". VS Code asks to confirm both. */
+  function cardActions(c) {
+    return h(
+      "div",
+      { class: "card-actions" },
+      button([icon("check", "sm"), "I already know this"], () => post({ type: "forget", id: c.id, known: true }), "ghost small", {
+        title: "Remove this card, and never teach this concept again",
+      }),
+      button([icon("trash", "sm"), "Delete card"], () => post({ type: "forget", id: c.id, known: false }), "ghost small danger", {
+        title: "Remove this card, for example if the lesson is wrong",
+      }),
+    );
+  }
+
+  const LEVELS = [
+    ["beginner", "Beginner", "new to coding"],
+    ["junior", "Junior", "I know the basics"],
+    ["intermediate", "Intermediate", "skip common ones"],
+    ["advanced", "Advanced", "senior-level only"],
+  ];
+
+  /** Your level: which concepts are too basic to teach you. Saved in the learnloop.level setting. */
+  function levelPicker(level) {
+    const select = h(
+      "select",
+      { class: "level-select", "aria-label": "Your level", title: "Lessons skip the concepts that are too basic for your level" },
+      LEVELS.map(([value, label, hint]) => h("option", { value }, `${label} · ${hint}`)),
+    );
+    select.value = level || "junior";
+    select.addEventListener("change", () => post({ type: "setLevel", level: select.value }));
+    return h("label", { class: "level" }, h("span", {}, "Your level"), select);
+  }
+
   function topbar(right) {
     return h(
       "div",
@@ -383,7 +417,7 @@
           );
 
     screen(
-      topbar(st.streak ? chip([icon("flame", "sm"), `${st.streak}-day streak`], "streak") : null),
+      topbar([levelPicker(state.level), st.streak ? chip([icon("flame", "sm"), `${st.streak}-day streak`], "streak") : null]),
       state.notice ? h("div", { class: "notice" }, state.notice) : null,
       hero,
       st.total
@@ -473,6 +507,7 @@
           h("div", { class: "eyebrow" }, `New lesson · from ${state.source}`),
           h("h1", {}, c.name),
           h("div", { class: "row tight" }, difficultyChip(c.difficulty), chip(c.language, "lang"), c.file ? chip(c.file, "file") : null),
+          cardActions(c),
         ),
         state.note ? h("div", { class: "notice" }, prose(state.note)) : null,
         tabs,

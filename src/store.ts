@@ -60,6 +60,8 @@ export interface ConceptSummary {
 
 const KEY = "learnloop.concepts.v1";
 const DAYS_KEY = "learnloop.reviewDays.v1";
+/** Concepts the developer said they already know: never taught again. */
+const KNOWN_KEY = "learnloop.known.v1";
 const DAY = 24 * 60 * 60 * 1000;
 
 export class ConceptStore {
@@ -83,8 +85,27 @@ export class ConceptStore {
       .sort((a, b) => a.srs.due - b.srs.due);
   }
 
+  /** Everything the AI should not teach again: the cards, and what the developer marked as known. */
   knownNames(): string[] {
-    return this.all().map((c) => c.name);
+    return [...new Set([...this.all().map((c) => c.name), ...this.markedKnown()])];
+  }
+
+  markedKnown(): string[] {
+    return this.state.get<string[]>(KNOWN_KEY, []);
+  }
+
+  /** True when the developer said they already know this concept (or one with the same meaning). */
+  isMarkedKnown(name: string): boolean {
+    return this.markedKnown().some((k) => sameConcept(k, name));
+  }
+
+  /** "I already know this": removes the card and keeps the name, so no lesson teaches it again. */
+  async markKnown(id: string): Promise<StoredConcept | undefined> {
+    const concept = this.all().find((c) => c.id === id);
+    if (!concept) return undefined;
+    if (!this.isMarkedKnown(concept.name)) await this.state.update(KNOWN_KEY, [...this.markedKnown(), concept.name].slice(-500));
+    await this.remove(id);
+    return concept;
   }
 
   /**
@@ -208,8 +229,12 @@ export class ConceptStore {
     return concept;
   }
 
-  async remove(id: string): Promise<void> {
-    await this.save(this.all().filter((c) => c.id !== id));
+  async remove(id: string): Promise<boolean> {
+    const all = this.all();
+    const left = all.filter((c) => c.id !== id);
+    if (left.length === all.length) return false;
+    await this.save(left);
+    return true;
   }
 }
 

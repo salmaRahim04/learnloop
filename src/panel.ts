@@ -4,7 +4,7 @@ import { ConceptStore, ConceptSummary, DeckStats, StoredConcept } from "./store"
 export type PanelState =
   | { mode: "loading"; message: string }
   | { mode: "error"; message: string; title?: string }
-  | { mode: "home"; stats: DeckStats; recent: ConceptSummary[]; notice?: string }
+  | { mode: "home"; level: string; stats: DeckStats; recent: ConceptSummary[]; notice?: string }
   | { mode: "lesson"; concepts: StoredConcept[]; providerLabel: string; source: string; note?: string }
   | { mode: "review"; concepts: StoredConcept[]; total: number; practice: boolean; streak: number };
 
@@ -18,6 +18,8 @@ type FromWebview =
   | { type: "checkExercise"; id: string }
   | { type: "explain"; id: string; text: string }
   | { type: "home" }
+  | { type: "forget"; id: string; known: boolean }
+  | { type: "setLevel"; level: string }
   | { type: "openNotesApp" }
   | { type: "copy"; text: string }
   | { type: "ready" };
@@ -100,6 +102,14 @@ export class LearnPanel {
       case "home":
         void vscode.commands.executeCommand("learnloop.openDashboard");
         break;
+      case "setLevel":
+        if (["beginner", "junior", "intermediate", "advanced"].includes(msg.level)) {
+          await vscode.workspace.getConfiguration("learnloop").update("level", msg.level, vscode.ConfigurationTarget.Global);
+        }
+        break;
+      case "forget":
+        await this.forget(msg.id, msg.known);
+        break;
       case "openNotesApp":
         void vscode.commands.executeCommand("learnloop.openNotesApp");
         break;
@@ -113,6 +123,37 @@ export class LearnPanel {
         break;
       }
     }
+  }
+
+  /** "Delete card" or "I already know this", from a lesson or a review. */
+  private async forget(id: string, known: boolean): Promise<void> {
+    const concept = this.store.all().find((c) => c.id === id);
+    if (!concept) return;
+    const action = known ? "I know it" : "Delete";
+    const answer = await vscode.window.showWarningMessage(
+      known ? `Remove “${concept.name}” from your deck as already known?` : `Delete the card “${concept.name}”?`,
+      {
+        modal: true,
+        detail: known
+          ? "It won't come back in your reviews, and LearnLoop won't teach it again."
+          : "It won't come back in your reviews. Its notes and exercise answers are deleted too. A future lesson can teach it again.",
+      },
+      action,
+    );
+    if (answer !== action) return;
+    if (known) await this.store.markKnown(id);
+    else await this.store.remove(id);
+
+    const message = known ? `“${concept.name}” is marked as known.` : `“${concept.name}” was deleted.`;
+    if ("concepts" in this.state) {
+      const left = this.state.concepts.filter((c) => c.id !== id);
+      if (left.length) {
+        this.setState({ ...this.state, concepts: left } as PanelState);
+        void vscode.window.showInformationMessage(`LearnLoop: ${message}`);
+        return;
+      }
+    }
+    void vscode.commands.executeCommand("learnloop.openDashboard", message);
   }
 
   private findInState(id: string): StoredConcept | undefined {

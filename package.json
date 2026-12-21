@@ -21,7 +21,7 @@
     "exercises",
     "junior developer"
   ],
-  "version": "0.3.3",
+  "version": "0.4.0",
   "publisher": "learnloop",
   "license": "MIT",
   "repository": {
@@ -139,10 +139,17 @@
           "enum": [
             "beginner",
             "junior",
-            "intermediate"
+            "intermediate",
+            "advanced"
+          ],
+          "enumDescriptions": [
+            "New to programming: basic concepts are welcome, every term is explained",
+            "Knows the basics: skips variables, loops and simple functions",
+            "Comfortable: skips common concepts, teaches patterns and trade-offs",
+            "Experienced: only subtle, senior-level concepts, or no lesson at all"
           ],
           "default": "junior",
-          "description": "How deep the explanations go."
+          "description": "Your level. It sets which concepts are too basic to teach you, and how deep the explanations go. You can also change it on the LearnLoop dashboard."
         },
         "learnloop.maxDiffChars": {
           "type": "number",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- **Your level, on the dashboard:** choose Beginner, Junior, Intermediate or the new **Advanced**. Each level tells the AI which concepts are too basic for you, so an experienced developer isn't taught `map()` or `async/await`. At Advanced, a change with nothing new gives no lesson instead of a basic one.
+- **I already know this:** removes a card and remembers the concept, so LearnLoop never teaches it again. In the lesson panel and on the web page.
+- **Delete card:** removes a card you don't want, for example when a lesson is wrong. A later lesson can teach that concept again.
+
 ## 0.3.3
 
 - **Better lessons from big changes:** when a change has too many files to send whole, LearnLoop picks the most instructive ones on your machine (real code before docs, config and generated files) instead of cutting at the first files. In long files it keeps the most interesting functions.
